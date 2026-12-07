@@ -796,8 +796,14 @@ fn run(vs: VideoService) -> ResultType<()> {
 
         let time = now - start;
         let ms = (time.as_secs() * 1000 + time.subsec_millis() as u64) as i64;
+        #[cfg(target_os = "linux")]
+        let mut frame_arrived = None;
         let res = match c.frame(spf) {
             Ok(frame) => {
+                #[cfg(target_os = "linux")]
+                {
+                    frame_arrived = Some(time::Instant::now());
+                }
                 repeat_encode_counter = 0;
                 if frame.valid() {
                     let screenshot_key = (vs.source, display_idx);
@@ -987,6 +993,11 @@ fn run(vs: VideoService) -> ResultType<()> {
         }
         DISPLAY_CONN_IDS.lock().unwrap().remove(&display_idx);
 
+        #[cfg(target_os = "linux")]
+        if let Some(wait) = wayland_pacing_wait(frame_arrived, spf) {
+            std::thread::sleep(wait);
+            continue;
+        }
         let elapsed = now.elapsed();
         // may need to enable frame(timeout)
         log::trace!("{:?} {:?}", time::Instant::now(), elapsed);
@@ -1231,6 +1242,18 @@ fn check_privacy_mode_changed(
         bail!("SWITCH");
     }
     Ok(())
+}
+
+/// Wayland capturers block in `frame()` until the compositor delivers, so pace from that arrival
+/// rather than from the loop start: a 60 Hz source against a 60 fps period drifts until two frames
+/// land in one period and one is dropped. Waking a little early keeps the source's own cadence.
+#[cfg(target_os = "linux")]
+fn wayland_pacing_wait(frame_arrived: Option<Instant>, spf: Duration) -> Option<Duration> {
+    if is_x11() {
+        return None;
+    }
+    let due = frame_arrived? + spf - spf / 8;
+    Some(due.saturating_duration_since(Instant::now()))
 }
 
 #[inline]

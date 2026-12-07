@@ -132,6 +132,32 @@ enum DrmProducerMsg {
     },
 }
 
+/// Drops a dma-buf grab of the fb already shipped, once the scanout has been seen to change fbs:
+/// a page-flipping compositor never redraws the fb on screen, so it is the frame sent last time.
+/// Until a flip is seen (front-buffer scanout) every grab ships. `fresh` false forces a keepalive.
+/// Returns whether the grab was dropped.
+fn flip_gate(
+    grabbed: &mut Option<std::io::Result<DrmProducerMsg>>,
+    last_fb: &mut Option<u32>,
+    flips_seen: &mut bool,
+    fresh: bool,
+) -> bool {
+    let fb = match grabbed {
+        Some(Ok(DrmProducerMsg::Frame { desc, .. })) if desc.fb_id != 0 => desc.fb_id,
+        _ => return false,
+    };
+    let same = *last_fb == Some(fb);
+    if last_fb.is_some() && !same {
+        *flips_seen = true;
+    }
+    *last_fb = Some(fb);
+    if same && *flips_seen && fresh {
+        *grabbed = None;
+        return true;
+    }
+    false
+}
+
 /// Put this tick's cursor plane position on the frame it was read next to. The hidden sentinel
 /// carries no position; a shape message is left alone.
 fn stamp_cursor_pos(msg: &mut DrmProducerMsg, c: Option<&scrap::drm_reader::CursorSnapshot>) {
@@ -230,6 +256,32 @@ mod cursor_pos_tests {
         .unwrap())
         .unwrap();
         assert_eq!(d.cursor_pos, Some((3, 4)));
+    }
+
+    fn grab(fb_id: u32) -> Option<std::io::Result<DrmProducerMsg>> {
+        Some(Ok(DrmProducerMsg::Frame {
+            desc: DmabufDesc { fb_id, ..desc() },
+            fd: None,
+        }))
+    }
+
+    /// Which of a sequence of grabs (fb ids) ship, all within the keepalive.
+    fn shipped(fbs: &[u32]) -> Vec<u32> {
+        let (mut last_fb, mut flips_seen) = (None, false);
+        fbs.iter()
+            .copied()
+            .filter(|&fb| !flip_gate(&mut grab(fb), &mut last_fb, &mut flips_seen, true))
+            .collect()
+    }
+
+    #[test]
+    fn a_page_flipping_scanout_ships_each_fb_once_and_a_front_buffer_ships_every_grab() {
+        assert_eq!(shipped(&[5, 5, 6, 6, 6, 5, 5, 7]), vec![5, 5, 6, 5, 7]);
+        assert_eq!(shipped(&[5, 5, 5]), vec![5, 5, 5]);
+        assert_eq!(shipped(&[0, 0, 0]), vec![0, 0, 0]);
+
+        let (mut last_fb, mut flips_seen) = (Some(6), true);
+        assert!(!flip_gate(&mut grab(6), &mut last_fb, &mut flips_seen, false));
     }
 }
 
@@ -1119,6 +1171,14 @@ fn drm_capture_worker(
     const GRAB_INTERVAL: Duration = Duration::from_millis(16);
     // Out of credit: the ack usually lands within a few ms, so a whole tick would drop a frame.
     const GATED_POLL: Duration = Duration::from_millis(4);
+    // Once the compositor is seen page-flipping, a frame ships when the scanout fb changes rather
+    // than on a timer: a fixed 16 ms grab beats against the 60 Hz flips, repeating one frame and
+    // skipping another several times a second, which reads as judder during motion.
+    const FLIP_POLL: Duration = Duration::from_millis(2);
+    const FLIP_MIN_GAP: Duration = Duration::from_millis(8);
+    // An unchanged fb still ships this often, so a front-buffer scanout (fbcon after a VT switch)
+    // keeps updating, slowly, instead of freezing.
+    const FLIP_KEEPALIVE: Duration = Duration::from_millis(200);
 
     let t_conn = std::time::Instant::now();
 
@@ -1166,6 +1226,10 @@ fn drm_capture_worker(
     let mut last_cursor_id: u64 = 0;
     let mut stalled: u32 = 0;
     let mut logged_first = false;
+    let mut flips_seen = false;
+    let mut last_fb: Option<u32> = None;
+    let mut last_shipped = std::time::Instant::now();
+    let mut last_cursor_read = std::time::Instant::now();
     while !stop.load(Ordering::Relaxed) {
         let tick = std::time::Instant::now();
         let mut grabbed: Option<std::io::Result<DrmProducerMsg>> = if frames_gated.load(Ordering::Relaxed)
@@ -1215,9 +1279,19 @@ fn drm_capture_worker(
         // the frame it was read next to, and the shape ships when it changes. The position is a
         // few ms newer than the frame; the consumer only measures a plane that held still for
         // several frames, so that skew never reaches a measurement.
+        let unchanged = flip_gate(
+            &mut grabbed,
+            &mut last_fb,
+            &mut flips_seen,
+            last_shipped.elapsed() < FLIP_KEEPALIVE,
+        );
         let cursor = match &grabbed {
             Some(Err(_)) => None,
-            _ => reader.cursor(),
+            None if unchanged && last_cursor_read.elapsed() < GRAB_INTERVAL => None,
+            _ => {
+                last_cursor_read = tick;
+                reader.cursor()
+            }
         };
         if let Some(Ok(msg)) = grabbed.as_mut() {
             stamp_cursor_pos(msg, cursor.as_ref());
@@ -1227,6 +1301,7 @@ fn drm_capture_worker(
             None => {}
             Some(Ok(msg)) => {
                 stalled = 0;
+                last_shipped = tick;
                 if !logged_first {
                     logged_first = true;
                     log::debug!(
@@ -1285,8 +1360,15 @@ fn drm_capture_worker(
             }
         }
 
-        std::thread::sleep(if gated {
+        if unchanged {
+            stalled = 0;
+        }
+        std::thread::sleep(if unchanged {
+            FLIP_POLL
+        } else if gated {
             GATED_POLL
+        } else if flips_seen {
+            FLIP_MIN_GAP.saturating_sub(tick.elapsed())
         } else {
             GRAB_INTERVAL.saturating_sub(tick.elapsed())
         });
