@@ -111,10 +111,18 @@ impl EncoderApi for HwRamEncoder {
     fn encode_to_message(&mut self, input: EncodeInput, ms: i64) -> ResultType<VideoFrame> {
         let mut vf = VideoFrame::new();
         let mut frames = Vec::new();
-        for frame in self
+        for mut frame in self
             .encode(input.yuv()?, ms)
             .with_context(|| "Failed to encode")?
         {
+            #[cfg(target_os = "linux")]
+            if frame.key == 1 && self.config.name == "hevc_vaapi" {
+                crate::hevc_sps::set_conformance_window(
+                    &mut frame.data,
+                    self.config.width as _,
+                    self.config.height as _,
+                );
+            }
             frames.push(EncodedVideoFrame {
                 data: Bytes::from(frame.data),
                 pts: frame.pts,
@@ -701,8 +709,13 @@ pub fn check_available_hwcodec() -> String {
     let vram_string = vram.2;
     #[cfg(not(feature = "vram"))]
     let vram_string = "".to_owned();
+    #[cfg(target_os = "linux")]
+    let probe_ctx = ctx.clone();
+    let ram_encode = Encoder::available_encoders(ctx, Some(vram_string));
+    #[cfg(target_os = "linux")]
+    let ram_encode = with_hevc_vaapi(ram_encode, probe_ctx);
     let c = HwCodecConfig {
-        ram_encode: Encoder::available_encoders(ctx, Some(vram_string)),
+        ram_encode,
         ram_decode: Decoder::available_decoders(),
         #[cfg(feature = "vram")]
         vram_encode: vram.0,
@@ -712,6 +725,52 @@ pub fn check_available_hwcodec() -> String {
     };
     log::debug!("{c:?}");
     serde_json::to_string(&c).unwrap_or_default()
+}
+
+/// hwcodec leaves `hevc_vaapi` out of its probe list (poor quality on one machine), but on radeonsi
+/// it beats h264_vaapi clearly at the same bitrate on screen content. Where h264_vaapi works and no
+/// other H265 encoder was found, run hwcodec's own acceptance test on it: one key frame, in time.
+#[cfg(target_os = "linux")]
+fn with_hevc_vaapi(mut encoders: Vec<CodecInfo>, ctx: EncodeContext) -> Vec<CodecInfo> {
+    const NAME: &str = "hevc_vaapi";
+    const TEST_TIMEOUT: std::time::Duration = std::time::Duration::from_millis(1000);
+    let Some(h264) = encoders.iter().find(|c| c.name == "h264_vaapi") else {
+        return encoders;
+    };
+    if encoders.iter().any(|c| c.format == DataFormat::H265) {
+        return encoders;
+    }
+    let priority = h264.priority;
+    let Ok((_, _, len)) = ffmpeg_linesize_offset_length(
+        ctx.pixfmt,
+        ctx.width as _,
+        ctx.height as _,
+        ctx.align as _,
+    ) else {
+        return encoders;
+    };
+    let yuv = vec![0u8; len as usize];
+    let passed = match Encoder::new(EncodeContext {
+        name: NAME.to_owned(),
+        ..ctx
+    }) {
+        Ok(mut encoder) => {
+            let start = std::time::Instant::now();
+            let one_key = matches!(encoder.encode(&yuv, 0), Ok(f) if f.len() == 1 && f[0].key == 1);
+            one_key && start.elapsed() < TEST_TIMEOUT
+        }
+        Err(_) => false,
+    };
+    log::info!("{NAME} probe {}", if passed { "passed" } else { "failed" });
+    if passed {
+        encoders.push(CodecInfo {
+            name: NAME.to_owned(),
+            format: DataFormat::H265,
+            priority,
+            ..Default::default()
+        });
+    }
+    encoders
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

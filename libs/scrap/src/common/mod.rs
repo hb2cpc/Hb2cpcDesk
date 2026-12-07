@@ -40,6 +40,8 @@ cfg_if! {
 
 pub mod codec;
 pub mod convert;
+#[cfg(all(target_os = "linux", feature = "hwcodec"))]
+pub mod hevc_sps;
 #[cfg(feature = "hwcodec")]
 pub mod hwcodec;
 #[cfg(feature = "mediacodec")]
