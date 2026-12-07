@@ -1114,6 +1114,11 @@ fn drm_capture_worker(
     const FRAME_INTERVAL: Duration = Duration::from_millis(33);
     // Bound continuous no-frame (WouldBlock) time so a wedged device ends the stream (~5 s).
     const MAX_STALLED: u32 = 150;
+    // Delivered frames are paced from the tick start, so grab and send time count against the
+    // period; FRAME_INTERVAL stays the stall poll that MAX_STALLED is measured in.
+    const GRAB_INTERVAL: Duration = Duration::from_millis(16);
+    // Out of credit: the ack usually lands within a few ms, so a whole tick would drop a frame.
+    const GATED_POLL: Duration = Duration::from_millis(4);
 
     let t_conn = std::time::Instant::now();
 
@@ -1162,6 +1167,7 @@ fn drm_capture_worker(
     let mut stalled: u32 = 0;
     let mut logged_first = false;
     while !stop.load(Ordering::Relaxed) {
+        let tick = std::time::Instant::now();
         let mut grabbed: Option<std::io::Result<DrmProducerMsg>> = if frames_gated.load(Ordering::Relaxed)
         {
             // `stalled` is left untouched because the device is healthy -- the task bounds this
@@ -1216,6 +1222,7 @@ fn drm_capture_worker(
         if let Some(Ok(msg)) = grabbed.as_mut() {
             stamp_cursor_pos(msg, cursor.as_ref());
         }
+        let gated = grabbed.is_none();
         match grabbed {
             None => {}
             Some(Ok(msg)) => {
@@ -1278,7 +1285,11 @@ fn drm_capture_worker(
             }
         }
 
-        std::thread::sleep(FRAME_INTERVAL);
+        std::thread::sleep(if gated {
+            GATED_POLL
+        } else {
+            GRAB_INTERVAL.saturating_sub(tick.elapsed())
+        });
     }
 }
 
