@@ -140,7 +140,7 @@ try {
     }
     Invoke-Checked -Program python -Arguments @('build.py', '--flutter', '--personal', '--hwcodec', '--vram', '--skip-portable-pack')
 
-    $bundle = [IO.Path]::GetFullPath((Join-Path $outputDir 'RustDeskPersonal'))
+    $bundle = [IO.Path]::GetFullPath((Join-Path $outputDir 'Hb2cpcDesk'))
     New-Item -ItemType Directory -Path $bundle -Force | Out-Null
     Copy-Item -Path 'flutter/build/windows/x64/runner/Release/*' -Destination $bundle -Recurse
     Invoke-Checked -Program python -Arguments @('check-personal-snapshot.py', $bundle)
@@ -172,10 +172,10 @@ try {
     Copy-Item -LiteralPath 'LICENCE' -Destination $bundle
     Invoke-Checked -Program python -Arguments @('-m', 'pip', 'install', '-r', 'libs/portable/requirements.txt')
     Invoke-Checked -Program python -Arguments @('libs/portable/generate.py', '-f', $bundle, '-o', 'libs/portable', '-e', 'rustdesk.exe')
-    $portableExe = Join-Path $outputDir 'RustDeskPersonal.exe'
+    $portableExe = Join-Path $outputDir 'Hb2cpcDesk.exe'
     Copy-Item -LiteralPath 'target/release/rustdesk-portable-packer.exe' -Destination $portableExe
     Invoke-Checked -Program python -Arguments @('check-personal-package.py', $bundle, $portableExe, 'libs/portable/data.bin')
-    $currentExe = Join-Path $outputRoot 'RustDeskPersonal.exe'
+    $currentExe = Join-Path $outputRoot 'Hb2cpcDesk.exe'
     Move-Item -LiteralPath $portableExe -Destination $currentExe -Force
     foreach ($version in Get-ChildItem -LiteralPath $outputRoot -Directory |
             Where-Object { $_.Name -match '^\d{8}-\d{6}$' }) {

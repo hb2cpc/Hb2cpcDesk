@@ -1,7 +1,7 @@
 use base::config::keys;
 use hbb_common::{bail, config, rendezvous_proto::ConnType, ResultType};
 
-pub const APP_TITLE: &str = "hb2cpc-远程控制";
+pub const APP_TITLE: &str = "Hb2cpcDesk";
 
 // sha256("@Public123" + salt), in the hbb_common permanent-password storage format.
 const PRESET_PASSWORD_SALT: &str = "5d56f043e72d18e7";

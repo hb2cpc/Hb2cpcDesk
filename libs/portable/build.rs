@@ -4,8 +4,8 @@ fn main() {
         use std::io::Write;
         let mut res = winres::WindowsResource::new();
         #[cfg(feature = "personal-lite")]
-        res.set("FileDescription", "hb2cpc-远程控制")
-            .set("ProductName", "hb2cpc-远程控制");
+        res.set("FileDescription", "Hb2cpcDesk")
+            .set("ProductName", "Hb2cpcDesk");
         res.set_icon(if cfg!(feature = "personal-lite") {
             "../../res/personal/icon.ico"
         } else {

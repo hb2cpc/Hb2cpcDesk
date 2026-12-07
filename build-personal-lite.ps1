@@ -98,14 +98,14 @@ try {
             Remove-Item -LiteralPath $metadata
         }
     }
-    $portableExe = Join-Path $stage 'RustDeskPersonal.exe'
+    $portableExe = Join-Path $stage 'Hb2cpcDesk.exe'
     Copy-Item -LiteralPath 'target/release-lite/rustdesk-portable-packer.exe' -Destination $portableExe
     Invoke-Checked python @('check-personal-package.py', $bundle, $portableExe, $package)
     if ($StageOnly) {
         Write-Host "Staged EXE: $portableExe"
         return
     }
-    $currentExe = Join-Path $outputRoot 'RustDeskPersonal.exe'
+    $currentExe = Join-Path $outputRoot 'Hb2cpcDesk.exe'
     Move-Item -LiteralPath $portableExe -Destination $currentExe -Force
     Get-ChildItem -LiteralPath $outputRoot -Directory |
         Where-Object { $_.Name -match '^\d{8}-\d{6}$' } |

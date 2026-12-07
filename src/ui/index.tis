@@ -12,7 +12,7 @@ const disable_installation = handler.is_disable_installation();
 const disable_account = handler.is_disable_account();
 const disable_settings = handler.is_disable_settings();
 const personal_mode = handler.get_builtin_option("personal-mode") == "Y";
-const personal_app_name = "hb2cpc-远程控制";
+const personal_app_name = "Hb2cpcDesk";
 if (personal_mode) self.attributes.toggleClass("personal-window", true);
 const is_custom_client = handler.is_custom_client();
 const disable_ab = handler.is_disable_ab();

@@ -6,7 +6,7 @@
 ## 当前轻量版
 
 双击根目录的 \`build-personal.cmd\` 构建，分发文件是
-\`build/personal/RustDeskPersonal.exe\`。编译使用 Rust、Visual Studio C++、
+\`build/personal/Hb2cpcDesk.exe\`。编译使用 Rust、Visual Studio C++、
 LLVM、vcpkg 和装有 Brotli 的 Python。构建时验证 Sciter DLL 的固定 SHA-256，
 打包并校验内嵌文件后替换旧 EXE。下方 Flutter 的详细记录对应旧构建脚本
 \`build-personal.ps1\`。
@@ -147,6 +147,15 @@ LLVM、vcpkg 和装有 Brotli 的 Python。构建时验证 Sciter DLL 的固定 
 - 已知限制：服务运行的 exe 在用户可写的 `%LOCALAPPDATA%\rustdesk-personal-lite` 下（IPC 要求
   界面和服务端同一路径），同一用户下的其他程序理论上可替换它来获得 SYSTEM 权限。
 
+### 2026-12-07 改名 Hb2cpcDesk
+
+- 显示名称（窗口标题、托盘提示、PE 窗口、关于页、EXE 文件说明和产品名称）改为
+  「Hb2cpcDesk」，分发文件改为 `build/personal/Hb2cpcDesk.exe`。
+- 内部标识不变，旧版的配置、服务和开机自启可直接沿用：解包目录
+  `rustdesk-personal-lite`、服务名 "RustDesk"、自启注册表项 `hb2cpc-remote-control`、
+  单实例互斥量 `Local\hb2cpc-remote-control-main`、PE 窗口类名 `RustDeskPersonalPE`。
+- 用新 EXE 替换旧的 `RustDeskPersonal.exe` 后启动一次，开机自启项会自动指向新文件。
+
 ## 功能范围
 
 关闭账号登录、服务器地址簿和设备组；保留本地收藏、最近连接和设备备注。
@@ -228,7 +237,7 @@ cargo install flutter_rust_bridge_codegen --version 1.80.1 --features uuid --loc
 脚本默认通过 `http://127.0.0.1:7897` 下载构建依赖；可传 `-Proxy ''` 使用当前环境网络。
 先检查依赖，随后初始化指定提交的子模块、获取 Flutter 依赖、生成缺失的桥接文件、
 构建个人版，最后打包虚拟显示器资源和便携 EXE。唯一分发产物为
-`build/personal/RustDeskPersonal.exe`，不再生成 ZIP。新 EXE 的快照版本和全部
+`build/personal/Hb2cpcDesk.exe`，不再生成 ZIP。新 EXE 的快照版本和全部
 内嵌文件检查成功后替换当前 EXE，并删除 `build/personal/` 中的旧时间戳版本
 目录和本次暂存目录。构建失败时保留此前可用的 EXE；编译工具目录不参与清理。
 
@@ -236,7 +245,7 @@ cargo install flutter_rust_bridge_codegen --version 1.80.1 --features uuid --loc
 
 ## 使用与验证
 
-`RustDeskPersonal.exe` 是唯一分发包，双击时解包到当前用户的本地应用数据目录。
+`Hb2cpcDesk.exe` 是唯一分发包，双击时解包到当前用户的本地应用数据目录。
 打包沿用官方的静态运行库设置和自定义 engine；正式分发前应在干净的 Windows 电脑验证。
 配置沿用原版的用户配置位置，不是把配置保存在 EXE 旁边的 U 盘模式。
 
