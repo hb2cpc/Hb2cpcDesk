@@ -44,6 +44,10 @@ mod clipboard;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod core_main;
 mod custom_server;
+#[cfg(feature = "personal")]
+mod personal;
+#[cfg(all(windows, feature = "personal-lite"))]
+pub mod pe_host;
 mod lang;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod port_forward;

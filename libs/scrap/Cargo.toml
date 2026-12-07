@@ -25,6 +25,8 @@ mediacodec = ["ndk"]
 linux-pkg-config = ["dep:pkg-config"]
 hwcodec = ["dep:hwcodec"]
 vram = ["hwcodec/vram"]
+# Leaves libaom out; AV1 is then reported as unsupported during codec negotiation.
+no-av1 = []
 
 [dependencies]
 cfg-if = "1.0"

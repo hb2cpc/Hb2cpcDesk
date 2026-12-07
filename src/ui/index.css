@@ -232,6 +232,957 @@ div.remote-session {
     padding: 0;
     position: relative;
     border: none;
+}html.personal-window body {
+    border-top: none;
+}
+
+.personal-shell {
+    size: *;
+    background: color(gray-bg);
+    color: color(text);
+    font: 13px "Microsoft YaHei UI", "Segoe UI", sans-serif;
+}
+
+.personal-header {
+    flow: horizontal;
+    vertical-align: middle;
+    border-spacing: 14px;
+    height: 52px;
+    padding: 0 16px 0 20px;
+    background: color(bg);
+    border-bottom: 1px solid color(border);
+}
+
+.personal-brand {
+    flow: horizontal;
+    vertical-align: middle;
+    border-spacing: 10px;
+    font-size: 15px;
+    font-weight: 700;
+    white-space: nowrap;
+    color: color(text);
+}
+
+.personal-brand > span {
+    color: color(text);
+}
+
+.personal-spacer {
+    width: *;
+}
+
+.personal-page-title {
+    width: *;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+img.personal-logo {
+    display: block;
+    width: 30px;
+    height: 30px;
+    min-width: 30px;
+    foreground-size: contain;
+}
+
+img.personal-logo.large {
+    width: 52px;
+    height: 52px;
+    min-width: 52px;
+}
+
+svg.personal-svg {
+    size: 16px;
+    fill: none;
+    stroke: color(light-text);
+}
+
+.personal-header div.connect-status {
+    width: max-content;
+    padding: 4px 10px;
+    border: none;
+    border-radius: 12px;
+    background: color(soft);
+    color: color(light-text);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.personal-header div.connect-status > span.connect-status-icon {
+    display: inline-block;
+    width: 8px !important;
+    height: 8px !important;
+    max-width: 8px;
+    max-height: 8px;
+    padding: 0;
+    font-size: 0;
+    line-height: 0;
+    margin: 0 6px 1px 0;
+    border-radius: 4px;
+    vertical-align: middle;
+}
+
+div.personal-icon-button {
+    flow: horizontal;
+    vertical-align: middle;
+    border-spacing: 6px;
+    height: 30px;
+    padding: 0 10px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: color(light-text);
+    cursor: pointer;
+    white-space: nowrap;
+    width: max-content;
+}
+
+div.personal-icon-button > span {
+    width: max-content;
+}
+
+div.personal-icon-button:hover {
+    background: color(menu-hover);
+    color: color(accent);
+}
+
+div.personal-icon-button:hover svg.personal-svg {
+    stroke: color(accent);
+}
+
+.personal-home {
+    size: *;
+    padding: 18px 20px 0 20px;
+    border-spacing: 18px;
+}
+
+.personal-cards {
+    flow: horizontal;
+    border-spacing: 16px;
+}
+
+.personal-card {
+    display: block;
+    width: *;
+    padding: 18px 20px;
+    border-spacing: 6px;
+    background: color(bg);
+    border: 1px solid color(border);
+    border-radius: 12px;
+}
+
+.personal-card-title {
+    margin-bottom: 8px;
+    font-size: 15px;
+    font-weight: 700;
+}
+
+html.personal-window div.sessions-bar > div.sessions-tab:not(#sessions-type),
+html.personal-window #sessions-type span#fav,
+html.personal-window li#add-fav,
+html.personal-window li#remove-fav {
+    display: none !important;
+}
+
+.personal-card-tip, .personal-row-tip {
+    color: color(lighter-text);
+    font-size: 12px;
+}
+
+.personal-card-tip {
+    margin-bottom: 10px;
+}
+
+.personal-field-label, .personal-device .your-desktop > div:first-child {
+    color: color(light-text);
+    font-size: 12px;
+}
+
+.personal-id-row {
+    flow: horizontal;
+    vertical-align: middle;
+    margin-bottom: 8px;
+}
+
+.personal-id {
+    width: *;
+    font: bold 24px "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    letter-spacing: 1px;
+    color: color(text);
+    white-space: nowrap;
+}
+
+div.personal-copy {
+    color: color(accent);
+}
+
+div.personal-copy svg.personal-svg {
+    stroke: color(accent);
+}
+
+.personal-device .your-desktop {
+    border: none;
+    padding: 0;
+    border-spacing: 2px;
+}
+
+.personal-device div.password {
+    vertical-align: middle;
+}
+
+.personal-device div.eye-area {
+    flow: horizontal;
+    vertical-align: middle;
+}
+
+.personal-device div.password input {
+    height: 30px;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: color(text);
+    font: bold 20px Consolas, "Courier New", monospace;
+}
+
+.personal-device div.password svg:not(.checkmark) {
+    size: 16px;
+    padding: 7px !important;
+    border-radius: 8px;
+    color: color(lighter-text);
+    stroke: color(lighter-text);
+    cursor: pointer;
+}
+
+.personal-device div.password svg:not(.checkmark):hover {
+    background: color(menu-hover);
+    color: color(accent);
+    stroke: color(accent);
+}
+
+.personal-device div.password svg#refresh-password {
+    stroke: color(lighter-text);
+}
+
+.personal-device div.password svg#refresh-password:hover {
+    stroke: color(accent);
+}
+
+.personal-device div.password svg#edit {
+    display: none !important;
+}
+
+.personal-connect #remote_id {
+    width: *;
+    height: 40px;
+    padding: 0 12px;
+    margin: 2px 0 6px 0;
+    font-size: 18px;
+    border: 1px solid color(border);
+    border-radius: 8px;
+    background: color(soft);
+    color: color(text);
+}
+
+.personal-connect #remote_id:focus {
+    border-color: color(accent);
+    background: color(bg);
+}
+
+.personal-connect-row {
+    flow: horizontal;
+    border-spacing: 10px;
+}
+
+.personal-shell button.button {
+    height: 34px;
+    padding: 0 16px;
+    border-radius: 8px;
+    font-size: 13px;
+    cursor: pointer;
+}
+
+.personal-shell button.button.outline {
+    background: color(bg);
+    border: 1px solid color(border);
+    color: color(text);
+}
+
+.personal-shell button.button.outline:hover {
+    border-color: color(accent);
+    color: color(accent);
+}
+
+.personal-shell button.button:not(.outline):hover {
+    background: color(accent);
+    border-color: color(accent);
+}
+
+.personal-connect #connect {
+    width: *;
+    color: #ffffff;
+}
+
+.personal-sessions {
+    size: *;
+}
+
+.personal-shell div.sessions-bar {
+    border-top: none;
+    padding-top: 0;
+    margin-bottom: 10px;
+    vertical-align: middle;
+}
+
+.personal-shell div.sessions-tab span {
+    padding: 5px 12px;
+    border-radius: 14px;
+    color: color(light-text);
+}
+
+.personal-shell div.sessions-tab span.active {
+    background: color(menu-hover);
+    color: color(accent);
+    font-weight: 700;
+}
+
+.personal-shell div.search-id {
+    border: 1px solid color(border);
+    border-radius: 8px;
+    background: color(bg);
+}
+
+.personal-shell div.search-id input {
+    background: transparent;
+    color: color(text);
+}
+
+.personal-shell div.remote-session-list {
+    border: 1px solid color(border);
+    border-radius: 10px;
+    background: color(bg);
+}
+
+.personal-shell div.remote-session-list .platform {
+    border-radius: 9px 0 0 9px;
+}
+
+.personal-shell div.remote-session {
+    border: 1px solid color(border);
+}
+
+.personal-settings {
+    size: *;
+    padding: 18px 20px;
+}
+
+.personal-settings-content {
+    size: *;
+    overflow-y: scroll-indicator;
+}
+
+.personal-section {
+    border-spacing: 8px;
+    padding-bottom: 12px;
+}
+
+.personal-group-title {
+    margin-top: 6px;
+    color: color(lighter-text);
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.personal-group {
+    background: color(bg);
+    border: 1px solid color(border);
+    border-radius: 12px;
+}
+
+.personal-row {
+    flow: horizontal;
+    vertical-align: middle;
+    border-spacing: 12px;
+    min-height: 30px;
+    padding: 10px 16px;
+    border-top: 1px solid color(border);
+}
+
+.personal-group > .personal-row:first-child {
+    border-top: none;
+}
+
+.personal-row-text {
+    width: *;
+    border-spacing: 2px;
+}
+
+.personal-row-title {
+    font-size: 13px;
+}
+
+.personal-row-tip {
+    word-wrap: break-word;
+}
+
+.personal-row button.button {
+    height: 30px;
+    min-width: 64px;
+}
+
+.personal-row select {
+    width: 220px;
+    padding: 4px 6px;
+    border: 1px solid color(border);
+    border-radius: 6px;
+    background: color(bg);
+    color: color(text);
+}
+
+.personal-segment {
+    flow: horizontal;
+    padding: 2px;
+    border-radius: 8px;
+    background: color(soft);
+    border: 1px solid color(border);
+}
+
+.personal-segment > button {
+    height: 26px;
+    padding: 0 14px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    color: color(light-text);
+    cursor: pointer;
+}
+
+.personal-segment > button.selected {
+    background: color(button);
+    color: #ffffff;
+}
+
+.personal-about {
+    flow: horizontal;
+    vertical-align: middle;
+    border-spacing: 14px;
+    padding: 6px 0 10px 0;
+}
+
+.personal-about-name {
+    font-size: 18px;
+    font-weight: 700;
+}
+
+@set personal-scrollbar {
+    .base { size: 8px; background: transparent; }
+    .prev, .next { display: none; }
+    .next-page, .prev-page { background: transparent; }
+    .slider { background: color(hover-border); border-radius: 4px; border: 2px solid transparent; }
+    .slider:hover, .slider:active { background: color(lighter-text); }
+}
+
+.personal-settings-content, .personal-shell div.recent-sessions-content {
+    overflow-y: auto;
+    vertical-scrollbar: personal-scrollbar;
+}
+
+.personal-shell select {
+    color: color(text);
+}
+
+.personal-shell select > caption {
+    color: color(text);
+}div.personal-switch {
+    width: 36px;
+    height: 20px;
+    min-width: 36px;
+    border-radius: 10px;
+    background: color(hover-border);
+    cursor: pointer;
+}
+
+div.personal-switch > div {
+    size: 14px;
+    margin: 3px;
+    border-radius: 7px;
+    background: #ffffff;
+}
+
+div.personal-switch.on {
+    background: color(button);
+}
+
+div.personal-switch.on > div {
+    margin-left: 19px;
+}
+
+div.personal-switch.disabled {
+    opacity: 0.4;
+    cursor: default;
+}.personal-shell div.remote-session-list {
+    width: 236px;
+    height: 56px;
+    background: color(bg);
+}
+
+.personal-shell div.remote-session-list .platform {
+    size: 36px;
+    margin: 10px 0 10px 10px;
+    border-radius: 10px;
+    background: color(menu-hover) !important;
+}
+
+.personal-shell div.remote-session-list .platform svg {
+    size: 20px;
+    padding: 8px;
+}
+
+.personal-shell .platform svg, .personal-shell .platform svg g, .personal-shell .platform svg path {
+    fill: color(accent) !important;
+}
+
+.personal-shell div.remote-session-list .name {
+    padding-left: 10px;
+}
+
+.personal-shell div.remote-session {
+    width: 200px;
+    height: 120px;
+    border-radius: 12px;
+    background: color(bg) !important;
+}
+
+.personal-shell div.remote-session .platform {
+    height: 104px;
+    border-radius: 11px 11px 0 0;
+    background: color(soft);
+}
+
+.personal-shell div.remote-session .platform svg {
+    size: 40px;
+}
+
+.personal-shell div.remote-session .platform .username {
+    width: 200px;
+    bottom: 46px;
+    color: color(lighter-text);
+}
+
+.personal-shell div.remote-session .text {
+    border-radius: 0 0 12px 12px;
+    background: color(bg);
+}
+
+.personal-shell div.remote-session:hover, .personal-shell div.remote-session-list:hover {
+    outline: none;
+    border-color: color(accent);
+}
+
+.personal-shell svg#menu {
+    color: color(lighter-text);
+}
+
+.personal-shell svg#menu:hover {
+    color: color(accent);
+    background: color(menu-hover);
+}
+
+.personal-shell div.search-id span {
+    color: color(lighter-text);
+}
+
+.personal-shell div.sessions-tab svg, .personal-shell #session-tile, .personal-shell #session-list {
+    fill: color(lighter-text);
+}
+
+/* main window layout: both cards share one header/value rhythm */
+.personal-home {
+    padding: 20px 24px 16px 24px;
+    border-spacing: 20px;
+}
+
+.personal-cards {
+    height: 172px;
+    border-spacing: 16px;
+}
+
+.personal-card {
+    height: *;
+    padding: 18px 20px;
+    border-spacing: 10px;
+}
+
+.personal-card-head {
+    flow: horizontal;
+    vertical-align: middle;
+    height: 24px;
+}
+
+.personal-card-title {
+    width: *;
+    margin: 0;
+    color: color(light-text);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+div.personal-copy {
+    height: 24px;
+    padding: 0 8px;
+}
+
+.personal-id {
+    height: 36px;
+    line-height: 36px;
+    font: bold 28px "Segoe UI", "Microsoft YaHei UI", sans-serif;
+}
+
+.personal-device .your-desktop {
+    border-spacing: 4px;
+}
+
+.personal-device div.password {
+    height: 32px;
+}
+
+.personal-connect #remote_id {
+    height: 44px;
+    margin: 0;
+    padding: 0 14px;
+    font-size: 18px;
+}
+
+.personal-connect-row button.button {
+    height: 38px;
+}
+
+/* two columns: this device above the connect card on the left, the device list on the right */
+.personal-home {
+    flow: horizontal;
+}
+
+.personal-cards {
+    flow: vertical;
+    width: 380px;
+    height: max-content;
+}
+
+.personal-card {
+    height: max-content;
+}
+
+div.server-config-actions {
+    flow: horizontal;
+    border-spacing: 10px;
+    margin-top: 12px;
+}
+
+div.server-config-actions button.button {
+    width: *;
+}
+
+/* settings: a centered column with room between groups; the about header sits in its card */
+.personal-section {
+    width: 100%;
+    max-width: 960px;
+    margin: 0 *;
+}
+
+.personal-group-title {
+    margin-top: 16px;
+    padding-left: 4px;
+}
+
+.personal-section > .personal-group-title:first-child {
+    margin-top: 0;
+}
+
+.personal-group > .personal-about {
+    padding: 14px 16px;
+}
+
+/* light motion: pages fade in, controls ease between states */
+@keyframes personal-fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+.personal-home, .personal-settings {
+    animation: personal-fade-in 220ms ease-out;
+}
+
+.personal-card, .personal-shell div.remote-session-list, .personal-shell div.remote-session {
+    transition: border-color ease 200ms;
+}
+
+.personal-card:hover {
+    border-color: color(hover-border);
+}
+
+.personal-shell button.button, .personal-segment > button, div.personal-icon-button {
+    transition: background-color ease 160ms;
+}
+
+div.personal-switch {
+    transition: background-color ease 180ms;
+}
+
+div.personal-switch > div {
+    transition: margin-left ease-out 180ms;
+}
+
+/* connect card: each input is a field box with its button sitting inside at the end */
+.personal-field {
+    flow: horizontal;
+    vertical-align: middle;
+    height: 40px;
+    padding-right: 4px;
+    border: 1px solid color(border);
+    border-radius: 8px;
+    background: color(soft);
+    transition: border-color ease 160ms;
+}
+
+.personal-field:hover {
+    border-color: color(hover-border);
+}
+
+.personal-field:owns-focus {
+    border-color: color(accent);
+    background: color(bg);
+}
+
+.personal-connect .personal-field > #remote_id,
+.personal-connect .personal-field > #remote_id:focus,
+.personal-connect .personal-field > input.personal-pw,
+.personal-connect .personal-field > input.personal-pw:focus {
+    width: *;
+    height: 40px;
+    margin: 0;
+    padding: 0 6px 0 14px;
+    border: none;
+    outline: none;
+    background: transparent;
+    color: color(text);
+}
+
+.personal-connect .personal-field > input.personal-pw {
+    font-size: 14px;
+}
+
+div.personal-field-button {
+    size: 32px;
+    min-width: 32px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background-color ease 160ms;
+}
+
+div.personal-field-button svg.personal-svg {
+    display: block;
+    margin: 8px;
+}
+
+div.personal-field-button:hover {
+    background: color(menu-hover);
+}
+
+div.personal-field-button:hover svg.personal-svg {
+    stroke: color(accent);
+}
+
+/* drag to reorder the device list */
+.personal-shell .personal-sorting div.remote-session-link {
+    transition: transform ease-out 180ms;
+}
+
+.personal-shell .personal-sorting div.remote-session-link.dragging {
+    transition: none;
+    position: relative;
+    z-index: 10;
+    cursor: move;
+    border-color: color(accent);
+    background: color(soft);
+    box-shadow: 0 8px 24px rgba(15,23,42,0.28);
+}
+
+/* copy a device's ID from its row */
+.personal-shell div.remote-session-list > div:last-child {
+    flow: horizontal;
+    vertical-align: middle;
+}
+
+.personal-shell span.pc-copy {
+    display: inline-block;
+    size: 28px;
+    margin-right: 2px;
+    border-radius: 6px;
+    vertical-align: middle;
+    cursor: pointer;
+}
+
+.personal-shell span.pc-copy svg.personal-svg {
+    size: 16px;
+    margin: 6px;
+    stroke: color(light-text);
+}
+
+.personal-shell span.pc-copy:hover {
+    background: color(menu-hover);
+}
+
+.personal-shell span.pc-copy:hover svg.personal-svg {
+    stroke: color(accent);
+}
+
+.personal-shell span.pc-copy svg.personal-svg:last-child,
+.personal-shell span.pc-copy.copied svg.personal-svg:first-child {
+    display: none;
+}
+
+.personal-shell span.pc-copy.copied svg.personal-svg:last-child {
+    display: block;
+    stroke: #22c55e;
+}
+
+/* ending support is destructive, so it reads in red */
+.personal-danger-row .personal-row-title {
+    color: #e5484d;
+}
+
+.personal-shell button.button.outline#personal-uninstall {
+    color: #e5484d;
+    border-color: #e5484d;
+}
+
+.personal-shell button.button.outline#personal-uninstall:hover {
+    background: #e5484d;
+    color: #ffffff;
+}
+
+/* depth and feedback: soft shadows on surfaces, rows tint on hover, buttons press in */
+.personal-card, .personal-group {
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06);
+}
+
+.personal-shell div.remote-session-list {
+    transition: background-color ease 160ms;
+}
+
+.personal-shell div.remote-session-list:hover {
+    background: color(soft);
+}
+
+.personal-shell button.button:active, div.personal-field-button:active {
+    transform: scale(0.96);
+}
+
+.personal-shell div.sessions-bar {
+    height: 32px;
+    margin-bottom: 12px;
+}
+
+.personal-shell div#sessions-type {
+    flow: horizontal;
+    border-spacing: 4px;
+}
+
+.personal-shell div#sessions-type span {
+    width: max-content;
+    height: 26px;
+    line-height: 26px;
+    padding: 0 14px;
+    border-radius: 8px;
+    background: transparent;
+    color: color(light-text);
+    font-weight: normal;
+}
+
+/* the device list heading reads like the 本机ID card title */
+.personal-shell div#sessions-type span.active {
+    padding: 0 2px;
+    background: transparent;
+    color: color(light-text);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.personal-shell div.search-id {
+    width: 200px;
+    height: 30px;
+    margin-left: * !important;
+}
+
+.personal-shell div.search-id input {
+    height: 30px;
+}
+
+.personal-shell div.search-id span {
+    padding: 8px;
+}
+
+.personal-shell div.recent-sessions-content {
+    flow: vertical;
+    border-spacing: 8px;
+    size: *;
+}
+
+.personal-shell div.remote-session-list {
+    width: *;
+    height: 56px;
+    vertical-align: middle;
+    border: 1px solid color(border);
+    border-radius: 10px;
+    background: color(bg);
+    cursor: pointer;
+}
+
+.personal-shell div.remote-session-list:hover {
+    border-color: color(accent);
+    background: color(soft);
+}
+
+.personal-shell div.remote-session-list .platform {
+    margin: 9px 0 9px 12px;
+}
+
+.personal-shell div.remote-session-list .name {
+    padding-left: 12px;
+}
+
+.personal-shell div.remote-session-list #alias {
+    color: color(text);
+    font-size: 14px;
+    font-weight: 700;
+}
+
+span.peer-online {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 4px;
+    vertical-align: middle;
+    visibility: hidden;
+}
+
+span.peer-online[state="on"] {
+    visibility: visible;
+    background: #22c55e;
+}
+
+span.peer-online[state="off"] {
+    visibility: visible;
+    background: #9ca3af;
+}
+
+.personal-shell div.remote-session-list .name .username {
+    margin-top: 2px;
+    font-size: 12px;
+}
+
+.personal-shell div.remote-session-list svg#menu {
+    margin: 0 10px 0 0;
 }
 
 div.remote-session:hover, div.remote-session-list:hover {

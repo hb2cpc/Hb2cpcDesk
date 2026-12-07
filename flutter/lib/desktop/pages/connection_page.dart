@@ -67,7 +67,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
   Widget build(BuildContext context) {
     final isIncomingOnly = bind.isIncomingOnly();
     startServiceWidget() => Offstage(
-          offstage: !_svcStopped.value,
+          offstage: isPersonalMode || !_svcStopped.value,
           child: InkWell(
                   onTap: () async {
                     await start_service(true);
@@ -80,7 +80,7 @@ class _OnlineStatusWidgetState extends State<OnlineStatusWidget> {
 
     setupServerWidget() => Flexible(
           child: Offstage(
-            offstage: !(!_svcStopped.value &&
+            offstage: isPersonalMode || !(!_svcStopped.value &&
                 stateGlobal.svcStatus.value == SvcStatus.ready &&
                 _svcIsUsingPublicServer.value),
             child: Row(
@@ -284,7 +284,9 @@ class _ConnectionPageState extends State<ConnectionPage>
   @override
   void onWindowClose() {
     super.onWindowClose();
-    bind.mainOnMainWindowClose();
+    if (!(isWindows && isPersonalMode)) {
+      bind.mainOnMainWindowClose();
+    }
   }
 
   void onFocusChanged() {
@@ -562,18 +564,18 @@ class _ConnectionPageState extends State<ConnectionPage>
                                       'Transfer file',
                                       () => onConnect(isFileTransfer: true)
                                     ),
-                                    (
+                                    if (!isPersonalMode) (
                                       'View camera',
                                       () => onConnect(isViewCamera: true)
                                     ),
-                                    (
+                                    if (!isPersonalMode) (
                                       '${translate('Terminal')} (beta)',
                                       () => onConnect(isTerminal: true)
                                     ),
                                     // `connect` routes this through the
                                     // desktop path only; the peer card gates
                                     // it the same way.
-                                    if (isDesktop)
+                                    if (isDesktop && !isPersonalMode)
                                       (
                                         'TCP tunneling',
                                         () => onConnect(isTcpTunneling: true)

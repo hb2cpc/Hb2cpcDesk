@@ -288,3 +288,200 @@ div.tab-arrows span:active {
     opacity: 1;
     background-color: #ddd;
 }
+
+html.personal-window body {
+    background: color(bg);
+    color: color(text);
+    font: 13px "Microsoft YaHei UI", "Segoe UI", sans-serif;
+}
+
+html.personal-window div.left-panel {
+    padding: 20px;
+    border-spacing: 14px;
+    background: color(bg);
+}
+
+html.personal-window div.icon {
+    size: 56px;
+    border-radius: 14px;
+    font-size: 26px;
+    line-height: 56px;
+    color: #ffffff;
+    background: linear-gradient(top left, #458dff, #124cc0) !important;
+}
+
+html.personal-window img.icon {
+    size: 56px;
+    border-radius: 14px;
+}
+
+html.personal-window div.icon-and-id {
+    border-spacing: 14px;
+    vertical-align: middle;
+}
+
+html.personal-window div.icon-and-id div.id {
+    color: color(lighter-text);
+    font-size: 12px;
+}
+
+html.personal-window div.icon-and-id div.id:first-child {
+    color: color(text);
+    font-size: 15px !important;
+}
+
+html.personal-window div.icon-and-id div.id + div.id + div {
+    margin-top: 6px !important;
+    color: color(light-text);
+}
+
+html.personal-window div.permissions {
+    border-spacing: 8px;
+}
+
+html.personal-window div.permissions > div {
+    size: 40px;
+    border-radius: 10px;
+    background: color(button);
+}
+
+html.personal-window div.permissions > div.disabled {
+    background: color(hover-border);
+}
+
+html.personal-window div.permissions icon {
+    size: 24px;
+}
+
+html.personal-window div.permissions + div.permissions,
+html.personal-window div.chaticon,
+html.personal-window div.right-panel {
+    display: none !important;
+}
+
+html.personal-window div.outer_buttons {
+    border-spacing: 10px;
+}
+
+html.personal-window div.inner_buttons {
+    border-spacing: 10px;
+}
+
+html.personal-window button.control {
+    height: 36px;
+    border-radius: 8px;
+    font-size: 13px;
+}
+
+html.personal-window button.control.outline {
+    background: color(bg);
+    color: color(text);
+    border: 1px solid color(border);
+}
+
+html.personal-window button.elevate {
+    background: #16a34a;
+    border-color: #16a34a;
+}
+
+html.personal-window button#disconnect {
+    background: #e5484d;
+    color: #ffffff;
+}
+
+html.personal-window header {
+    background: color(bg);
+}
+
+html.personal-window div.tab {
+    color: color(light-text);
+    border-radius: 6px 6px 0 0;
+}
+
+html.personal-window div.active-tab {
+    background: color(gray-bg);
+    color: color(text);
+}
+
+html.personal-window div.tab-arrows {
+    background: color(bg);
+}
+
+.pc-wrap {
+    size: *;
+    padding: 14px 16px;
+    border-spacing: 14px;
+    background: color(bg);
+}
+
+.pc-peer {
+    flow: horizontal;
+    vertical-align: middle;
+    border-spacing: 12px;
+    height: *;
+}
+
+.pc-avatar {
+    display: block;
+    size: 44px;
+    min-width: 44px;
+    border-radius: 12px;
+    background: linear-gradient(top left, #458dff, #124cc0);
+    color: #ffffff;
+    font: bold 20px "Segoe UI", "Microsoft YaHei UI", sans-serif;
+    line-height: 44px;
+    text-align: center;
+}
+
+img.pc-avatar {
+    foreground-size: cover;
+}
+
+.pc-text {
+    width: *;
+    border-spacing: 2px;
+}
+
+.pc-name {
+    color: color(text);
+    font-size: 14px;
+    font-weight: 700;
+    @ELLIPSIS;
+}
+
+.pc-sub {
+    color: color(lighter-text);
+    font-size: 12px;
+}
+
+.pc-status {
+    font-size: 12px;
+    color: color(light-text);
+}
+
+.pc-status #time {
+    margin-left: 4px;
+}
+
+.pc-status.on {
+    color: #22a559;
+}
+
+.pc-status.wait {
+    color: color(accent);
+}
+
+.pc-actions {
+    flow: horizontal;
+    border-spacing: 8px;
+}
+
+.pc-actions button.control {
+    width: *;
+    height: 32px;
+}
+
+html.personal-window .pc-actions button#disconnect {
+    background: #e5484d;
+    border-color: #e5484d;
+}

@@ -221,12 +221,36 @@ function getSessionsStyleOption(type) {
 }
 
 function getSessionsStyle(type) {
+    if (personal_mode) return "list";
     var v = handler.get_local_option(getSessionsStyleOption(type));
     if (!v) v = type == "ab" ? "list" : "tile";
     return v;
 }
 
 var searchPatterns = {};
+var personalDrag = null;
+
+// `dy` is in device pixels, as event coordinates are. Zero stays a translate: Sciter cannot
+// animate between a translate and `none`, and leaves the row stuck at the old offset.
+function setPersonalRowOffset(row, dy) {
+    row.style.set { transform: "translate(0," + (dy / scaleFactor) + "px)" };
+}
+
+// Devices the user has ordered by dragging keep that order; ones never ordered (new since)
+// stay on top in recent-first order.
+function personalSortSessions(sessions) {
+    var order = (handler.get_local_option("personal-peer-order") || "").split(",");
+    if (!order[0]) return sessions;
+    var rank = {};
+    for (var i = 0; i < order.length; i++) rank[order[i]] = i;
+    var fresh = [], known = [];
+    for (var s in sessions) {
+        if (rank[s[0] || s.id || ""] === undefined) fresh.push(s);
+        else known.push(s);
+    }
+    known.sort(function(a, b) { return rank[a[0] || a.id || ""] - rank[b[0] || b.id || ""]; });
+    return fresh.concat(known);
+}
 
 class SearchBar: Reactor.Component {
     this var type = "";
@@ -241,7 +265,7 @@ class SearchBar: Reactor.Component {
         self.timer(1ms, function() { (me.search_id || {}).value = value; });
         return <div .search-id style="margin-left: 12px">
             <span .search-icon>{search_icon}</span>
-            <input|text @{this.search_id} novalue={translate("Search ID")} />
+            <input|text @{this.search_id} novalue={personal_mode ? "搜索" : translate("Search ID")} />
             {value && <span .clear-input>{clear_icon}</span>}
         </div>;
     }
@@ -316,6 +340,7 @@ class SessionList: Reactor.Component {
 
     function render() {
         var sessions = this.getSessions();
+        if (personal_mode && !this.type) sessions = personalSortSessions(sessions);
         if (sessions.length == 0) {
             return <div style="margin: *; font-size: 1.6em; width: 100px; text-align: center;">{translate("Empty")}</div>;
         }
@@ -357,11 +382,12 @@ class SessionList: Reactor.Component {
                 </div>
                 <div .name>
                     <div>
-                        <div #alias .ellipsis>{alias ? alias : formatId(id)}</div>
+                        <div #alias .ellipsis><span .peer-online state={peerOnlineState(id)} />{alias ? alias : formatId(id)}</div>
                         <div .username .ellipsis>{username}@{hostname}</div>
                     </div>
                 </div>
                 <div>
+                    {personal_mode ? <span .pc-copy title="复制 ID">{personal_icon("M9 9h10v12H9zM5 15V3h10v2")}{personal_icon("M5 12l5 5L20 7")}</span> : ""}
                     {svg_menu}
                 </div>
             </div>;
@@ -372,14 +398,104 @@ class SessionList: Reactor.Component {
                 <div .username .ellipsis>{username}@{hostname}</div>
             </div>
             <div .text>
-                <div #alias .ellipsis>{alias ? alias : formatId(id)}</div>
+                <div #alias .ellipsis><span .peer-online state={peerOnlineState(id)} />{alias ? alias : formatId(id)}</div>
                 {svg_menu}
             </div>
         </div>;
     }
 
+    event click $(span.pc-copy) (evt, me) {
+        view.clipboard(#put, me.parent.parent.id);
+        me.attributes.addClass("copied");
+        self.timer(1200ms, function() { me.attributes.removeClass("copied"); });
+        return true;
+    }
+
+    event dblclick $(span.pc-copy) () {
+        return true;
+    }
+
     event dblclick $(div.remote-session-link) (evt, me) {
         createNewConnect(me.id, "connect");
+    }
+
+    // Personal build: drag a device row onto another to move it there.
+    event mousedown $(div.remote-session-link) (evt, row) {
+        if (!personal_mode || this.type || searchPatterns[this.type]) return;
+        for (var el = evt.target; el && el !== row; el = el.parent) {
+            if (el.id == "menu") return;
+        }
+        personalDrag = { row: row, y: evt.yView, active: false };
+    }
+
+    event mousemove (evt) {
+        var d = personalDrag;
+        if (!d) return;
+        if (!evt.mainButton) {
+            this.endPersonalDrag(false);
+            return;
+        }
+        var dy = evt.yView - d.y;
+        if (!d.active) {
+            if (dy < 6 && dy > -6) return;
+            d.active = true;
+            d.rows = [];
+            d.tops = [];
+            for (var el in this.$$(div.remote-session-link)) {
+                var (x1, y1, x2, y2) = el.box(#rect, #border, #view);
+                if (el === d.row) { d.from = d.rows.length; d.height = y2 - y1; }
+                d.rows.push(el);
+                d.tops.push(y1);
+            }
+            d.step = d.rows.length > 1 ? d.tops[1] - d.tops[0] : d.height;
+            d.to = d.from;
+            this.attributes.addClass("personal-sorting");
+            d.row.attributes.addClass("dragging");
+            this.capture(true);
+        }
+        setPersonalRowOffset(d.row, dy);
+        var center = d.tops[d.from] + d.height / 2 + dy;
+        var to = 0;
+        for (var i = 0; i < d.tops.length; i++) {
+            if (center >= d.tops[i]) to = i;
+        }
+        if (to == d.to) return true;
+        d.to = to;
+        for (var i = 0; i < d.rows.length; i++) {
+            if (i == d.from) continue;
+            var off = 0;
+            if (d.from < to && i > d.from && i <= to) off = -d.step;
+            else if (to < d.from && i >= to && i < d.from) off = d.step;
+            setPersonalRowOffset(d.rows[i], off);
+        }
+        return true;
+    }
+
+    event mouseup (evt) {
+        if (personalDrag && personalDrag.active) {
+            this.endPersonalDrag(true);
+            return true;
+        }
+        personalDrag = null;
+    }
+
+    function endPersonalDrag(drop) {
+        var d = personalDrag;
+        personalDrag = null;
+        if (!d || !d.active) return;
+        this.capture(false);
+        // Dropping the class first removes the transition, so the rows jump straight to the
+        // re-rendered order instead of sliding back from their offsets.
+        this.attributes.removeClass("personal-sorting");
+        d.row.attributes.removeClass("dragging");
+        for (var el in d.rows) setPersonalRowOffset(el, 0);
+        if (!drop || d.to == d.from) return;
+        var ids = [];
+        for (var el in d.rows) ids.push(el.id);
+        ids.splice(d.from, 1);
+        ids.splice(d.to, 0, d.row.id);
+        handler.set_local_option("personal-peer-order", ids.join(","));
+        this.update();
     }
     
     event click $(#menu) (_, me) {
@@ -522,7 +638,9 @@ class SessionList: Reactor.Component {
 }
 
 function getSessionsType() {
-    return handler.get_local_option("show-sessions-type");
+    var type = handler.get_local_option("show-sessions-type");
+    if (personal_mode && type == "fav") return "";
+    return type;
 }
 
 class Favorites: Reactor.Component {
@@ -540,7 +658,7 @@ class MultipleSessions: Reactor.Component {
         return  <div style="size: *">
                 <div .sessions-bar>
                     <div style="width:*" .sessions-tab #sessions-type>
-                        <span class={!type ? 'active' : 'inactive'}>{translate('Recent sessions')}</span>
+                        <span class={!type ? 'active' : 'inactive'}>{personal_mode ? "设备列表" : translate('Recent sessions')}</span>
                         <span #fav class={type == "fav" ? 'active' : 'inactive'}>{translate('Favorites')}</span>
                         {handler.is_installed() && <span #lan class={type == "lan" ? 'active' : 'inactive'}>{translate('Discovered')}</span>}
                         {!disable_account && !disable_ab && <span #ab class={type == "ab" ? 'active' : 'inactive'}>{translate('Address book')}</span>}
@@ -615,6 +733,37 @@ function discover() {
 if (getSessionsType() == "lan" && handler.is_installed()) {
     discover();
 }
+
+// Online dots for the listed peers: query the IDs on screen every 30 s, poll the answers every
+// second and patch the dots in place, so the list is never re-rendered for them.
+var peerOnlineStates = {};
+
+function peerOnlineState(id) {
+    var online = peerOnlineStates[id];
+    return online === undefined ? "" : (online ? "on" : "off");
+}
+
+function refreshPeerOnlineStates(query) {
+    var ids = [];
+    for (var el in $$(div.remote-session-link)) {
+        if (el.id) ids.push(el.id);
+    }
+    if (query && ids.length) handler.query_onlines(ids.join(","));
+    var states = handler.get_online_states();
+    for (var (id, online) in states) peerOnlineStates[id] = online;
+    for (var el in $$(div.remote-session-link)) {
+        var dot = el.$(span.peer-online);
+        var state = peerOnlineState(el.id);
+        if (dot && dot.attributes["state"] != state) dot.attributes["state"] = state;
+    }
+}
+
+var peerOnlineTick = 0;
+self.timer(1s, function() {
+    refreshPeerOnlineStates(peerOnlineTick % 30 == 0);
+    peerOnlineTick += 1;
+    return true;
+});
 
 class LanPeers: Reactor.Component {
     function render() {

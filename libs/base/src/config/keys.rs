@@ -108,6 +108,7 @@ pub const OPTION_ENABLE_FLUTTER_HTTP_ON_RUST: &str = "enable-flutter-http-on-rus
 pub const OPTION_ALLOW_ASK_FOR_NOTE: &str = "allow-ask-for-note";
 
 // built-in options
+pub const OPTION_PERSONAL_MODE: &str = "personal-mode";
 pub const OPTION_DISPLAY_NAME: &str = "display-name";
 pub const OPTION_AVATAR: &str = "avatar";
 pub const OPTION_PRESET_DEVICE_GROUP_NAME: &str = "preset-device-group-name";
@@ -122,6 +123,8 @@ pub const OPTION_HIDE_PROXY_SETTINGS: &str = "hide-proxy-settings";
 pub const OPTION_HIDE_REMOTE_PRINTER_SETTINGS: &str = "hide-remote-printer-settings";
 pub const OPTION_HIDE_WEBSOCKET_SETTINGS: &str = "hide-websocket-settings";
 pub const OPTION_HIDE_STOP_SERVICE: &str = "hide-stop-service";
+pub const OPTION_STOP_SERVICE: &str = "stop-service";
+pub const OPTION_PERSONAL_AUTOSTART: &str = "personal-autostart";
 pub const OPTION_ALLOW_COMMAND_LINE_SETTINGS_WHEN_SETTINGS_DISABLED: &str =
     "allow-command-line-settings-when-settings-disabled";
 
@@ -334,6 +337,7 @@ pub const KEYS_SETTINGS: &[&str] = &[
 
 // BUILDIN_SETTINGS
 pub const KEYS_BUILDIN_SETTINGS: &[&str] = &[
+    OPTION_PERSONAL_MODE,
     OPTION_DISPLAY_NAME,
     OPTION_AVATAR,
     OPTION_PRESET_DEVICE_GROUP_NAME,

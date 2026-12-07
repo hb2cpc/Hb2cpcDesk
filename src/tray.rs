@@ -9,6 +9,17 @@ use std::sync::{Arc, Mutex};
 #[cfg(windows)]
 use std::time::Duration;
 
+#[cfg(all(windows, feature = "personal"))]
+use std::sync::atomic::{AtomicBool, Ordering};
+
+#[cfg(all(windows, feature = "personal"))]
+static PERSONAL_TRAY_READY: AtomicBool = AtomicBool::new(false);
+
+#[cfg(all(windows, feature = "personal"))]
+pub(crate) fn personal_tray_ready() -> bool {
+    PERSONAL_TRAY_READY.load(Ordering::Acquire)
+}
+
 pub fn start_tray() {
     if crate::ui_interface::get_builtin_option(keys::OPTION_HIDE_TRAY) == "Y" {
         #[cfg(not(target_os = "macos"))]
@@ -45,9 +56,13 @@ fn make_tray() -> hbb_common::ResultType<()> {
     {
         icon = include_bytes!("../res/mac-tray-dark-x2.png"); // use as template, so color is not important
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(target_os = "macos", feature = "personal-lite")))]
     {
         icon = include_bytes!("../res/tray-icon.ico");
+    }
+    #[cfg(all(not(target_os = "macos"), feature = "personal-lite"))]
+    {
+        icon = include_bytes!("../res/personal/icon.ico");
     }
 
     let (icon_rgba, icon_width, icon_height) = {
@@ -61,7 +76,13 @@ fn make_tray() -> hbb_common::ResultType<()> {
     let icon = tray_icon::Icon::from_rgba(icon_rgba, icon_width, icon_height)
         .context("Failed to open icon")?;
 
+    #[cfg(not(all(windows, feature = "personal")))]
     let mut event_loop = EventLoopBuilder::new().build();
+    #[cfg(all(windows, feature = "personal"))]
+    let mut event_loop = {
+        use tao::platform::windows::EventLoopBuilderExtWindows;
+        EventLoopBuilder::new().with_any_thread(true).build()
+    };
 
     let tray_menu = Menu::new();
     let hide_stop_service = crate::ui_interface::get_builtin_option(
@@ -69,8 +90,13 @@ fn make_tray() -> hbb_common::ResultType<()> {
     ) == "Y";
     // The tray icon is only shown when the service is running, so we don't need to check
     // the `stop-service` option here.
-    let quit_i = if !hide_stop_service {
-        Some(MenuItem::new(translate("Stop service".to_owned()), true, None))
+    let quit_i = if cfg!(feature = "personal") || !hide_stop_service {
+        let label = if cfg!(feature = "personal") {
+            "Quit"
+        } else {
+            "Stop service"
+        };
+        Some(MenuItem::new(translate(label.to_owned()), true, None))
     } else {
         None
     };
@@ -80,17 +106,21 @@ fn make_tray() -> hbb_common::ResultType<()> {
     } else {
         tray_menu.append_items(&[&open_i]).ok();
     }
-    let tooltip = |count: usize| {
+    #[cfg(feature = "personal-lite")]
+    let app_name = crate::personal::APP_TITLE.to_owned();
+    #[cfg(not(feature = "personal-lite"))]
+    let app_name = crate::get_app_name();
+    let tooltip = move |count: usize| {
         if count == 0 {
             format!(
                 "{} {}",
-                crate::get_app_name(),
+                app_name,
                 translate("Service is running".to_owned()),
             )
         } else {
             format!(
                 "{} - {}\n{}",
-                crate::get_app_name(),
+                app_name,
                 translate("Ready".to_owned()),
                 translate("{".to_string() + &format!("{count}") + "} sessions"),
             )
@@ -104,6 +134,13 @@ fn make_tray() -> hbb_common::ResultType<()> {
     let (ipc_sender, ipc_receiver) = std::sync::mpsc::channel::<Data>();
 
     let open_func = move || {
+        #[cfg(all(windows, feature = "personal"))]
+        if crate::platform::windows::show_personal_main_window() {
+            return;
+        }
+        if cfg!(all(windows, feature = "personal-lite")) {
+            return;
+        }
         if cfg!(not(feature = "flutter")) {
             crate::run_me::<&str>(vec![]).ok();
             return;
@@ -170,7 +207,13 @@ fn make_tray() -> hbb_common::ResultType<()> {
             }
             let tray = builder.build();
             match tray {
-                Ok(tray) => _tray_icon = Arc::new(Mutex::new(Some(tray))),
+                Ok(tray) => {
+                    _tray_icon = Arc::new(Mutex::new(Some(tray)));
+                    #[cfg(all(windows, feature = "personal"))]
+                    PERSONAL_TRAY_READY.store(true, Ordering::Release);
+                    #[cfg(all(windows, feature = "personal-lite"))]
+                    crate::platform::windows::notify_personal_lite_tray_ready();
+                }
                 Err(err) => {
                     log::error!("Failed to create tray icon: {}", err);
                 }
@@ -205,6 +248,8 @@ fn make_tray() -> hbb_common::ResultType<()> {
                         .unwrap()
                         .as_mut()
                         .map(|t| t.set_visible(false));
+                    #[cfg(all(windows, feature = "personal"))]
+                    crate::platform::windows::quit_personal_portable();
                     if !crate::platform::uninstall_service(false, false) {
                         *control_flow = ControlFlow::Exit;
                     }

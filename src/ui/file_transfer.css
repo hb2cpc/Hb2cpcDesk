@@ -267,3 +267,84 @@ table#port-forward tr.value td {
   font-size: 1.5em;
   color: black;
 }
+
+html.personal-window div#file-transfer {
+  padding: 10px;
+  background: color(gray-bg);
+  color: color(text);
+}
+
+html.personal-window section {
+  margin: 6px;
+  padding: 12px;
+  background: color(bg);
+  border: 1px solid color(border);
+  border-radius: 12px;
+}
+
+html.personal-window table {
+  border-color: color(border);
+  border-radius: 8px;
+}
+
+html.personal-window table th {
+  background-color: color(soft);
+  color: color(light-text);
+  border-left-color: color(border);
+}
+
+html.personal-window table > tbody,
+html.personal-window table tr:nth-child(odd) {
+  background-color: color(bg);
+}
+
+html.personal-window table tr:nth-child(even) {
+  background-color: color(soft);
+}
+
+html.personal-window table td {
+  color: color(text);
+}
+
+html.personal-window table.has_current tr:current,
+html.personal-window table.has_current tbody tr:checked {
+  background-color: color(button);
+}
+
+html.personal-window div.navbar {
+  border-color: color(border);
+  border-radius: 6px;
+  background: color(soft);
+}
+
+html.personal-window select.select-dir,
+html.personal-window select.select-dir > caption {
+  border-color: color(border);
+  background: color(bg) !important;
+  color: color(text);
+}
+
+html.personal-window div.toolbar svg {
+  fill: color(light-text);
+}
+
+html.personal-window div.toolbar > div.button {
+  border-radius: 6px;
+}
+
+html.personal-window div.toolbar > div.button:hover {
+  background-color: color(menu-hover);
+}
+
+html.personal-window div.title div {
+  color: color(light-text);
+}
+
+html.personal-window table.job-table tr td {
+  border-bottom-color: color(border);
+}
+
+html.personal-window select.select-dir > button {
+  background: color(soft);
+  border-color: color(border);
+}

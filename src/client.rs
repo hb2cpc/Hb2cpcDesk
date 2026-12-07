@@ -3409,7 +3409,6 @@ impl LoginConfigHandler {
                 quality
             };
             msg.custom_image_quality = quality << 8;
-            #[cfg(feature = "flutter")]
             if let Some(custom_fps) = self.options.get("custom-fps") {
                 let mut custom_fps = custom_fps.parse().unwrap_or(30);
                 if !allow_more && custom_fps > 30 {
@@ -5294,15 +5293,20 @@ async fn hc_connection_(
 }
 
 pub mod peer_online {
+    use base::message_proto::{message, Message};
     use hbb_common::{
         anyhow::bail,
-        config::{Config, CONNECT_TIMEOUT, READ_TIMEOUT},
+        config::{Config, CONNECT_TIMEOUT, READ_TIMEOUT, RELAY_PORT},
+        futures::{stream, StreamExt},
         log,
+        protobuf::Message as _,
         rendezvous_proto::*,
         sleep,
-        socket_client::connect_tcp,
+        socket_client::{check_port, connect_tcp, connect_tcp_local},
+        tokio::{self, time::timeout},
         ResultType, Stream,
     };
+    use std::time::Duration;
 
     pub async fn query_online_states<F: FnOnce(Vec<String>, Vec<String>)>(ids: Vec<String>, f: F) {
         let test = false;
@@ -5312,8 +5316,8 @@ pub mod peer_online {
             let offlines = onlines.drain((onlines.len() / 2)..).collect();
             f(onlines, offlines)
         } else {
-            let query_timeout = std::time::Duration::from_millis(3_000);
-            match query_online_states_(&ids, query_timeout).await {
+            let query_timeout = Duration::from_secs(3);
+            match query_online_states_(ids, query_timeout).await {
                 Ok((onlines, offlines)) => {
                     f(onlines, offlines);
                 }
@@ -5322,6 +5326,73 @@ pub mod peer_online {
                 }
             }
         }
+    }
+
+    async fn query_online_states_(
+        ids: Vec<String>,
+        query_timeout: Duration,
+    ) -> ResultType<(Vec<String>, Vec<String>)> {
+        let (direct, ids): (Vec<_>, Vec<_>) =
+            ids.into_iter().partition(|id| hbb_common::is_ip_str(id));
+        let rendezvous = async {
+            if ids.is_empty() {
+                return Ok(Default::default());
+            }
+            query_rendezvous_online_states(&ids, query_timeout).await
+        };
+        if direct.is_empty() {
+            return rendezvous.await;
+        }
+
+        let ((mut onlines, mut offlines), registered) =
+            tokio::join!(query_direct_online_states(direct), rendezvous);
+        match registered {
+            Ok((online_ids, offline_ids)) => {
+                onlines.extend(online_ids);
+                offlines.extend(offline_ids);
+            }
+            Err(e) => log::trace!("Query registered peers' online states: {e}"),
+        }
+        Ok((onlines, offlines))
+    }
+
+    async fn query_direct_online_states(ids: Vec<String>) -> (Vec<String>, Vec<String>) {
+        let mut probes = stream::iter(ids)
+            .map(|id| async move {
+                let online = is_direct_online(&id).await;
+                (id, online)
+            })
+            .buffer_unordered(16);
+        let mut onlines = Vec::new();
+        let mut offlines = Vec::new();
+        while let Some((id, online)) = probes.next().await {
+            if online {
+                onlines.push(id);
+            } else {
+                offlines.push(id);
+            }
+        }
+        (onlines, offlines)
+    }
+
+    async fn is_direct_online(id: &str) -> bool {
+        const PROBE_TIMEOUT_MS: u64 = 2_000;
+        timeout(Duration::from_millis(PROBE_TIMEOUT_MS), async {
+            let Ok(mut socket) =
+                connect_tcp_local(check_port(id, RELAY_PORT + 1), None, PROBE_TIMEOUT_MS).await
+            else {
+                return false;
+            };
+            // The direct listener sends its login challenge before the client sends any data.
+            socket.set_max_packet_length(4096);
+            let Some(Ok(bytes)) = socket.next().await else {
+                return false;
+            };
+            Message::parse_from_bytes(&bytes)
+                .is_ok_and(|msg| matches!(msg.union, Some(message::Union::Hash(_))))
+        })
+        .await
+        .unwrap_or_default()
     }
 
     async fn create_online_stream() -> ResultType<Stream> {
@@ -5339,7 +5410,7 @@ pub mod peer_online {
         connect_tcp(online_server, CONNECT_TIMEOUT).await
     }
 
-    async fn query_online_states_(
+    async fn query_rendezvous_online_states(
         ids: &Vec<String>,
         timeout: std::time::Duration,
     ) -> ResultType<(Vec<String>, Vec<String>)> {
@@ -5412,8 +5483,40 @@ pub mod peer_online {
     #[cfg(test)]
     mod tests {
         use crate::client::Client;
-        use hbb_common::rendezvous_proto::IceCandidate;
-        use hbb_common::tokio;
+        use base::message_proto::{Hash, Message};
+        use hbb_common::{
+            rendezvous_proto::IceCandidate,
+            tokio::{self, net::TcpListener},
+            Stream,
+        };
+
+        #[tokio::test]
+        async fn reports_direct_ip_online_when_rustdesk_answers() {
+            let online = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let unrelated = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let online_addr = online.local_addr().unwrap();
+            let unrelated_addr = unrelated.local_addr().unwrap();
+            let answer = tokio::spawn(async move {
+                let (stream, _) = online.accept().await.unwrap();
+                let mut msg = Message::new();
+                msg.set_hash(Hash::new());
+                Stream::from(stream, online_addr).send(&msg).await.unwrap();
+            });
+            let close = tokio::spawn(async move {
+                let (stream, _) = unrelated.accept().await.unwrap();
+                drop(stream);
+            });
+            let online_id = online_addr.to_string();
+            let offline_id = unrelated_addr.to_string();
+            let mut result = None;
+            super::query_online_states(vec![online_id.clone(), offline_id.clone()], |on, off| {
+                result = Some((on, off));
+            })
+            .await;
+            assert_eq!(result, Some((vec![online_id], vec![offline_id])));
+            answer.await.unwrap();
+            close.await.unwrap();
+        }
 
         #[test]
         fn accepts_webrtc_ice_by_session_key_only() {

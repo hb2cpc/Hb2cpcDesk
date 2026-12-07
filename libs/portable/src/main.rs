@@ -8,7 +8,7 @@ use std::{
 use bin_reader::{normalize_path, BinaryReader};
 
 pub mod bin_reader;
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "personal-lite")))]
 mod ui;
 
 #[cfg(windows)]
@@ -18,7 +18,10 @@ const APP_METADATA: &[u8] = &[];
 const APP_METADATA_CONFIG: &str = "meta.toml";
 const META_LINE_PREFIX_TIMESTAMP: &str = "timestamp = ";
 const META_LINE_PREFIX_FILE: &str = "file = ";
+#[cfg(not(feature = "personal-lite"))]
 const APP_PREFIX: &str = "rustdesk";
+#[cfg(feature = "personal-lite")]
+const APP_PREFIX: &str = "rustdesk-personal-lite";
 const APPNAME_RUNTIME_ENV_KEY: &str = "RUSTDESK_APPNAME";
 #[cfg(windows)]
 const SET_FOREGROUND_WINDOW_ENV_KEY: &str = "SET_FOREGROUND_WINDOW";
@@ -27,6 +30,9 @@ const SET_FOREGROUND_WINDOW_ENV_KEY: &str = "SET_FOREGROUND_WINDOW";
 // custom client gets its own directory instead of sharing RustDesk's. Falls back to
 // APP_PREFIX when no package is injected, which keeps stock builds unchanged.
 fn app_dir_name(exe: &str) -> String {
+    if cfg!(feature = "personal-lite") {
+        return APP_PREFIX.to_owned();
+    }
     Path::new(&exe.replace('\\', "/"))
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -165,6 +171,8 @@ fn setup(
         // home dir
         if let Some(dir) = dirs::data_local_dir() {
             dir.join(app_dir_name(&reader.exe))
+        } else if cfg!(feature = "personal-lite") {
+            std::env::temp_dir().join(app_dir_name(&reader.exe))
         } else {
             eprintln!("not found data local dir");
             return None;
@@ -173,7 +181,7 @@ fn setup(
 
     let mut ts = 0;
     if clear || !is_timestamp_matches(&dir, &mut ts) {
-        #[cfg(windows)]
+        #[cfg(all(windows, not(feature = "personal-lite")))]
         if _args.is_empty() {
             *_ui = true;
             ui::setup();
@@ -186,7 +194,7 @@ fn setup(
         file.write_to_file(&dir);
     }
     write_meta(&dir, ts, &metadata_paths);
-    #[cfg(windows)]
+    #[cfg(all(windows, not(feature = "personal-lite")))]
     win::copy_runtime_broker(&dir);
     #[cfg(linux)]
     reader.configure_permission(&dir);
@@ -245,6 +253,9 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) {
     }
 
     cmd.env(APPNAME_RUNTIME_ENV_KEY, exe_name);
+    // Lets the personal client register this single-file launcher for autostart.
+    #[cfg(feature = "personal-lite")]
+    cmd.env("RUSTDESK_PERSONAL_LAUNCHER", &exe);
     if use_null_stdio() {
         cmd.stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -281,9 +292,13 @@ fn main() -> Result<(), String> {
         }
         i += 1;
     }
-    let click_setup = args.is_empty() && arg_exe.to_lowercase().ends_with("install.exe");
+    let click_setup = !cfg!(feature = "personal-lite")
+        && args.is_empty()
+        && arg_exe.to_lowercase().ends_with("install.exe");
     #[cfg(windows)]
-    let quick_support = args.is_empty() && win::is_quick_support_exe(&arg_exe);
+    let quick_support = !cfg!(feature = "personal-lite")
+        && args.is_empty()
+        && win::is_quick_support_exe(&arg_exe);
     #[cfg(not(windows))]
     let quick_support = false;
 
@@ -308,12 +323,16 @@ fn main() -> Result<(), String> {
 
 #[cfg(windows)]
 mod win {
+    #[cfg(not(feature = "personal-lite"))]
     use std::{fs, os::windows::process::CommandExt, path::Path, process::Command};
 
     // Used for privacy mode(magnifier impl).
+    #[cfg(not(feature = "personal-lite"))]
     pub const RUNTIME_BROKER_EXE: &'static str = "C:\\Windows\\System32\\RuntimeBroker.exe";
+    #[cfg(not(feature = "personal-lite"))]
     pub const WIN_TOPMOST_INJECTED_PROCESS_EXE: &'static str = "RuntimeBroker_rustdesk.exe";
 
+    #[cfg(not(feature = "personal-lite"))]
     pub(super) fn copy_runtime_broker(dir: &Path) {
         let src = RUNTIME_BROKER_EXE;
         let tgt = WIN_TOPMOST_INJECTED_PROCESS_EXE;

@@ -55,6 +55,10 @@ mod fi;
 mod ml;
 mod gl;
 
+#[cfg(feature = "personal")]
+pub const LANGS: &[(&str, &str)] = &[("zh-cn", "简体中文")];
+
+#[cfg(not(feature = "personal"))]
 pub const LANGS: &[(&str, &str)] = &[
     ("en", "English"),
     ("it", "Italiano"),
@@ -182,11 +186,17 @@ pub fn translate(name: String) -> String {
 }
 
 pub fn translate_locale(name: String, locale: &str) -> String {
+    #[cfg(feature = "personal")]
+    let lang = "zh-cn";
+    #[cfg(not(feature = "personal"))]
     let lang = resolve_lang(
         &hbb_common::config::LocalConfig::get_option("lang"),
         locale,
         cjk_ui_unavailable(),
     );
+    #[cfg(feature = "personal")]
+    let m = cn::T.deref();
+    #[cfg(not(feature = "personal"))]
     let m = match lang.as_str() {
         "fr" => fr::T.deref(),
         "zh-cn" => cn::T.deref(),

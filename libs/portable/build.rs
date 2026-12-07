@@ -3,7 +3,14 @@ fn main() {
     {
         use std::io::Write;
         let mut res = winres::WindowsResource::new();
-        res.set_icon("../../res/icon.ico")
+        #[cfg(feature = "personal-lite")]
+        res.set("FileDescription", "hb2cpc-远程控制")
+            .set("ProductName", "hb2cpc-远程控制");
+        res.set_icon(if cfg!(feature = "personal-lite") {
+            "../../res/personal/icon.ico"
+        } else {
+            "../../res/icon.ico"
+        })
             .set_language(winapi::um::winnt::MAKELANGID(
                 winapi::um::winnt::LANG_ENGLISH,
                 winapi::um::winnt::SUBLANG_ENGLISH_US,

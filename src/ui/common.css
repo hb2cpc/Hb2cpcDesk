@@ -490,3 +490,200 @@ div.user-session select {
   color: color(text);
   padding-left: 0.5em;
 }
+
+html.personal-window {
+    var(accent): #1d64e0;
+    var(button): #2470f0;
+    var(gray-bg): #f3f5f8;
+    var(bg): #ffffff;
+    var(border): #e1e6ed;
+    var(hover-border): #b9c3d1;
+    var(text): #1b2330;
+    var(light-text): #5a6677;
+    var(lighter-text): #8792a2;
+    var(placeholder): #a3adbb;
+    var(menu-hover): #e8f0fe;
+    var(soft): #f6f8fb;
+}
+
+html.personal-window.darktheme {
+    var(accent): #5b95ff;
+    var(button): #3a7bf2;
+    var(gray-bg): #14171c;
+    var(bg): #1d2128;
+    var(border): #2e343e;
+    var(hover-border): #4a5361;
+    var(text): #e9edf3;
+    var(light-text): #aab3c0;
+    var(lighter-text): #7f8998;
+    var(placeholder): #5f6876;
+    var(menu-hover): #263449;
+    var(soft): #232831;
+}
+
+html.personal-window popup, html.personal-window select > popup {
+    background: color(bg);
+    color: color(text);
+    border: 1px solid color(border);
+    border-radius: 8px;
+    padding: 4px;
+}
+
+html.personal-window select > popup > option {
+    padding: 6px 10px;
+    border-radius: 6px;
+    color: color(text);
+    background: transparent;
+}
+
+html.personal-window select > popup > option:hover {
+    background: color(menu-hover);
+}
+
+html.personal-window select > popup > option:current,
+html.personal-window select > popup > option:checked {
+    background: color(button);
+    color: #ffffff;
+}
+
+/* Sciter draws the text caret and the dropdown arrow in fixed black; follow the theme */
+html.personal-window input, html.personal-window textarea, html.personal-window select {
+    text-selection-caret-color: color(text);
+}
+
+html.personal-window select > button {
+    background: transparent;
+    border: none;
+    foreground-image: url(stock:arrow-s);
+    foreground-repeat: no-repeat;
+    foreground-position: 50% 50%;
+    foreground-size: 8px 5px;
+    fill: color(light-text);
+}
+
+html.personal-window menu.context {
+    background: color(bg);
+    border: 1px solid color(border);
+    border-radius: 8px;
+    padding: 4px;
+}
+
+html.personal-window menu.context li {
+    padding: 6px 12px 6px 24px;
+    border-radius: 6px;
+    color: color(text);
+}
+
+html.personal-window menu.context li:hover {
+    background: color(menu-hover);
+}
+
+html.personal-window menu.context li:disabled {
+    color: color(lighter-text);
+    background: transparent;
+}
+
+html.personal-window menu.context div.separator {
+    background: color(border);
+    margin: 4px 0;
+}
+
+html.personal-window menu li svg.checkmark {
+    fill: color(accent);
+}
+
+html.personal-window li#tunnel,
+html.personal-window menu#remote-context li#rdp {
+    display: none !important;
+}
+
+html.personal-window div#msgbox > div > div:nth-child(2) > div {
+    border: 1px solid color(border) !important;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+html.personal-window div#msgbox .caption {
+    height: 40px;
+    line-height: 40px;
+    color: #ffffff;
+    font-size: 14px;
+}
+
+html.personal-window div#msgbox input[type=text],
+html.personal-window div#msgbox input[type=password],
+html.personal-window div#msgbox input[type=number] {
+    height: 30px;
+    border: 1px solid color(border);
+    border-radius: 6px;
+    background: color(soft);
+    color: color(text);
+}
+
+html.personal-window div#msgbox div.password svg {
+    top: *;
+    bottom: *;
+    right: 10px;
+    padding: 0 !important;
+    size: 16px;
+}
+
+html.personal-window div#msgbox input:focus {
+    border-color: color(accent);
+    outline: none;
+}
+
+html.personal-window div#msgbox button.button {
+    height: 32px;
+    padding: 0 18px;
+    border-radius: 8px;
+}
+
+html.personal-window div#msgbox button.button.outline {
+    background: color(bg);
+    color: color(text);
+    border: 1px solid color(border);
+}
+
+html.personal-window div#msgbox #content {
+    color: color(text);
+}
+
+html.personal-window header {
+    background: color(bg);
+    color: color(text);
+    border-bottom-color: color(border);
+}
+
+html.personal-window header caption {
+    color: color(text);
+}
+
+html.personal-window button.window:hover {
+    background: color(menu-hover);
+}
+
+html.personal-window button.window#close:hover {
+    background: #e5484d;
+}
+
+html.personal-window.darktheme button.window#minimize div {
+    border-bottom-color: color(text);
+}
+
+html.personal-window.darktheme button.window#maximize div {
+    border-color: color(text);
+}
+
+html.personal-window.darktheme button.window#close div {
+    background-image: url('data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAMBAMAAACkW0HUAAAAD1BMVEUAAAD///////////////+PQt5oAAAABXRSTlMAO+hBqp3RzLsAAAAuSURBVAjXY3BkAAIRBiEDBgZGZRACMkEYxAJyQRwgV5EBSsEEoUqgGqDaoYYBALKmBEEnAGy8AAAAAElFTkSuQmCC');
+}
+
+html.personal-window button.button:not(.outline) {
+    color: #ffffff;
+}
+
+html.personal-window div#msgbox .msgbox-icon svg {
+    size: 56px;
+    background: transparent;
+}

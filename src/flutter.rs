@@ -1300,6 +1300,8 @@ pub fn session_add(
         ConnType::DEFAULT_CONN
     };
 
+    #[cfg(feature = "personal")]
+    crate::personal::check_session_type(conn_type)?;
     // to-do: check the same id session.
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         if session.lc.read().unwrap().conn_type != conn_type {

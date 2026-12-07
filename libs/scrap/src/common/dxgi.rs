@@ -120,7 +120,14 @@ impl<'a> crate::TraitPixelBuffer for PixelBuffer<'a> {
 
 pub struct Display(dxgi::Display);
 
+static FORCE_GDI_CAPTURE: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 impl Display {
+    pub fn force_gdi_capture() {
+        FORCE_GDI_CAPTURE.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
     pub fn primary() -> io::Result<Display> {
         // not implemented yet
         Err(NotFound.into())
@@ -132,6 +139,9 @@ impl Display {
             .map(Display)
             .collect::<Vec<_>>();
 
+        if FORCE_GDI_CAPTURE.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(displays_gdi);
+        }
         let mut displays_dxgi = match Self::all_() {
             Ok(displays) => displays,
             Err(e) => {
@@ -144,6 +154,11 @@ impl Display {
 
         // Return gdi displays if dxgi is not supported
         if displays_dxgi.is_empty() {
+            hbb_common::throttled_log!(
+                std::time::Duration::from_secs(60),
+                warn,
+                "No online DXGI display, using GDI displays"
+            );
             println!("Display got from gdi");
             return Ok(displays_gdi);
         }

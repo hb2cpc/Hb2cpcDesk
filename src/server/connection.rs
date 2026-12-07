@@ -2627,6 +2627,10 @@ impl Connection {
 
     #[inline]
     pub fn is_permission_enabled_locally(enable_prefix_option: &str) -> bool {
+        #[cfg(feature = "personal")]
+        if crate::personal::permission_disabled(enable_prefix_option) {
+            return false;
+        }
         #[cfg(feature = "flutter")]
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
@@ -2647,6 +2651,10 @@ impl Connection {
         enable_prefix_option: &str,
         control_permissions: &Option<ControlPermissions>,
     ) -> bool {
+        #[cfg(feature = "personal")]
+        if crate::personal::permission_disabled(enable_prefix_option) {
+            return false;
+        }
         use hbb_common::rendezvous_proto::control_permissions::Permission;
         if let Some(control_permissions) = control_permissions {
             let permission = match enable_prefix_option {
@@ -3849,6 +3857,11 @@ impl Connection {
                             self.toggle_privacy_mode(t).await;
                         }
                     }
+                    #[cfg(feature = "personal")]
+                    Some(misc::Union::ChatMessage(_)) => {
+                        log::trace!("Chat is disabled in the personal client");
+                    }
+                    #[cfg(not(feature = "personal"))]
                     Some(misc::Union::ChatMessage(c)) => {
                         self.send_to_cm(ipc::Data::ChatMessage { text: c.text });
                         self.chat_unanswered = true;
@@ -4025,6 +4038,11 @@ impl Connection {
                         }
                     }
                 }
+                #[cfg(feature = "personal")]
+                Some(message::Union::VoiceCallRequest(request)) => {
+                    self.send(new_voice_call_response(request.req_timestamp, false)).await;
+                }
+                #[cfg(not(feature = "personal"))]
                 Some(message::Union::VoiceCallRequest(request)) => {
                     if request.is_connect {
                         self.voice_call_request_timestamp = Some(
@@ -6324,7 +6342,11 @@ async fn start_ipc(
     if stream.is_none() {
         let args = vec!["--cm"];
         let run_done;
-        if crate::platform::is_root() {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        let as_interactive_user = crate::platform::is_root() && !crate::platform::windows::is_winpe();
+        #[cfg(not(all(windows, feature = "personal-lite")))]
+        let as_interactive_user = crate::platform::is_root();
+        if as_interactive_user {
             let mut res = Ok(None);
             for _ in 0..10 {
                 #[cfg(not(any(target_os = "linux")))]

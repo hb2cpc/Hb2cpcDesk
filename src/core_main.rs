@@ -34,6 +34,10 @@ pub fn core_main() -> Option<Vec<String>> {
         return None;
     }
     crate::load_custom_client();
+    #[cfg(feature = "personal")]
+    crate::personal::init();
+    #[cfg(all(windows, feature = "personal-lite"))]
+    crate::pe_host::init();
     #[cfg(windows)]
     if !crate::platform::windows::bootstrap() {
         // return None to terminate the process
@@ -74,6 +78,10 @@ pub fn core_main() -> Option<Vec<String>> {
                 _is_quick_support = true;
             } else if arg == "--no-server" {
                 no_server = true;
+            } else if cfg!(all(windows, feature = "personal-lite"))
+                && (arg == "--pe" || arg == "--autostart")
+            {
+                // The native host selector reads the original arguments.
             } else {
                 args.push(arg);
             }
@@ -167,6 +175,10 @@ pub fn core_main() -> Option<Vec<String>> {
         }
     }
     hbb_common::init_log(false, &log_name);
+    #[cfg(all(windows, feature = "personal-lite"))]
+    if args.is_empty() && !no_server && crate::platform::windows::activate_running_personal_instance() {
+        return None;
+    }
 
     // linux uni (url) go here.
     #[cfg(all(target_os = "linux", feature = "flutter"))]
@@ -178,8 +190,12 @@ pub fn core_main() -> Option<Vec<String>> {
     if !crate::platform::is_installed()
         && args.is_empty()
         && _is_quick_support
+        && (!cfg!(feature = "personal") || !no_server)
         && !_is_elevate
         && !_is_run_as_system
+        && !crate::platform::windows::use_personal_pe_host()
+        && !crate::platform::windows::is_personal_autostart_launch()
+        && !crate::platform::windows::personal_service_replaces_portable()
     {
         use crate::portable_service::client;
         if let Err(e) = client::start_portable_service(client::StartPara::Direct) {
@@ -202,7 +218,21 @@ pub fn core_main() -> Option<Vec<String>> {
             crate::platform::try_remove_temp_update_files();
             hbb_common::config::PeerConfig::preload_peers();
         }
+        #[cfg(all(windows, feature = "personal-lite"))]
+        if args.is_empty() && !no_server {
+            crate::platform::windows::maybe_auto_enable_unattended();
+        }
+        // With the unattended SYSTEM service running, the server is the service's SYSTEM
+        // `--server`; the UI must only connect to it, never race a second user server.
+        #[cfg(all(windows, feature = "personal-lite"))]
+        let no_server = no_server
+            || (crate::platform::windows::personal_service_installed()
+                && crate::platform::windows::is_self_service_running());
         std::thread::spawn(move || crate::start_server(false, no_server));
+        #[cfg(all(windows, feature = "personal"))]
+        if !cfg!(feature = "personal-lite") && !no_server {
+            crate::platform::windows::start_personal_portable_tray();
+        }
     } else {
         #[cfg(any(target_os = "linux", target_os = "macos"))]
         // Root CLI management commands must talk to the user `--server` main IPC.
@@ -392,6 +422,8 @@ pub fn core_main() -> Option<Vec<String>> {
             return None;
         } else if args[0] == "--service" {
             log::info!("start --service");
+            #[cfg(all(windows, feature = "personal-lite"))]
+            crate::platform::windows::personal_service_restore_auto_start();
             crate::start_os_service();
             return None;
         } else if args[0] == "--server" {
@@ -728,6 +760,10 @@ pub fn core_main() -> Option<Vec<String>> {
             }
             return None;
         }
+    }
+    #[cfg(all(windows, feature = "personal-lite"))]
+    if matches!(args.first().map(String::as_str), Some("--rdp" | "--port-forward" | "--view-camera" | "--terminal")) {
+        return None;
     }
     //_async_logger_holder.map(|x| x.flush());
     #[cfg(feature = "flutter")]

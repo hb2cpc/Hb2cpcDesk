@@ -90,6 +90,9 @@ class MsgboxComponent: Reactor.Component {
     }
 
     function getColor() {
+        if (self.attributes.hasClass("personal-window") && (this.type == "input-password" || this.type == "input-2fa" || this.type == "custom-os-password")) {
+            return "#2C8CFF";
+        }
         if (this.type == "input-password" || this.type == "input-2fa" || this.type == "custom-os-password") {
             return "#AD448E";
         }

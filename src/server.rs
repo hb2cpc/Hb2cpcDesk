@@ -666,7 +666,9 @@ pub async fn start_server(is_server: bool, no_server: bool) {
             log::info!("XAUTHORITY={:?}", std::env::var("XAUTHORITY"));
         }
         #[cfg(windows)]
-        base::platform::windows::start_cpu_performance_monitor();
+        if !crate::platform::windows::use_personal_pe_host() {
+            base::platform::windows::start_cpu_performance_monitor();
+        }
     });
 
     if is_server {

@@ -988,6 +988,16 @@ async fn handle(data: Data, stream: &mut Connection) {
                 allow_err!(stream.send(&Data::Config((name, value))).await);
             }
             Some(value) => {
+                #[cfg(all(windows, feature = "personal-lite"))]
+                if name == crate::platform::windows::PERSONAL_STOP_SERVICE {
+                    crate::platform::windows::stop_personal_service();
+                    return;
+                }
+                #[cfg(all(windows, feature = "personal-lite"))]
+                if name == crate::platform::windows::PERSONAL_UNINSTALL_SERVICE {
+                    crate::platform::windows::delete_personal_service();
+                    return;
+                }
                 let mut updated = true;
                 if name == "id" {
                     // An empty id would wipe the local id and unconfirm the key (cf. #15626).

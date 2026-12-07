@@ -109,6 +109,11 @@ impl Capturer {
         let context = ComPtr(context);
 
         if res.is_err() {
+            hbb_common::log::warn!(
+                "DXGI capturer unavailable (gdi display: {}): {:?}, fallback to GDI",
+                display.gdi,
+                res
+            );
             gdi_capturer = display.create_gdi();
             println!("Fallback to GDI");
             if gdi_capturer.is_some() {
@@ -118,6 +123,10 @@ impl Capturer {
             res = wrap_hresult(unsafe {
                 let hres = Self::duplicate_output(&display, device.0, &mut duplication);
                 if hres != S_OK {
+                    hbb_common::log::warn!(
+                        "DuplicateOutput failed: hr={:#x}, fallback to GDI",
+                        hres as u32
+                    );
                     gdi_capturer = display.create_gdi();
                     println!("Fallback to GDI");
                     if gdi_capturer.is_some() {

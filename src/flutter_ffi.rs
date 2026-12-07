@@ -338,6 +338,11 @@ pub fn session_is_multi_ui_session(session_id: SessionID) -> SyncReturn<bool> {
 }
 
 pub fn session_record_screen(session_id: SessionID, start: bool) {
+    #[cfg(feature = "personal")]
+    if start {
+        log::trace!("Session recording is disabled in the personal client");
+        return;
+    }
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         session.record_screen(start);
     }
@@ -359,6 +364,11 @@ pub fn session_reconnect(session_id: SessionID, force_relay: bool) {
 }
 
 pub fn session_toggle_option(session_id: SessionID, value: String) {
+    #[cfg(feature = "personal")]
+    if matches!(value.as_str(), "privacy-mode" | "block-input") {
+        log::trace!("Option {} is disabled in the personal client", value);
+        return;
+    }
     if let Some(session) = sessions::get_session_by_session_id(&session_id) {
         log::warn!("toggle option {}", &value);
         session.toggle_option(value.clone());
@@ -2677,6 +2687,10 @@ pub fn main_get_printer_names() -> SyncReturn<String> {
 }
 
 pub fn main_get_common(key: String) -> String {
+    #[cfg(all(windows, feature = "personal"))]
+    if key == "personal-tray-ready" {
+        return crate::tray::personal_tray_ready().to_string();
+    }
     if key == "is-printer-installed" {
         #[cfg(target_os = "windows")]
         {

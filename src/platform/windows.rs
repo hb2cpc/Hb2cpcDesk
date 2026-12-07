@@ -947,6 +947,9 @@ async fn send_close_async(postfix: &str) -> ResultType<()> {
 // https://docs.microsoft.com/en-us/windows/win32/api/sas/nf-sas-sendsas
 // https://www.cnblogs.com/doutu/p/4892726.html
 pub fn send_sas() {
+    if use_personal_pe_host() {
+        return;
+    }
     #[link(name = "sas")]
     extern "system" {
         pub fn SendSAS(AsUser: BOOL);
@@ -1258,7 +1261,389 @@ pub fn portable_service_logon_helper_paths() -> Option<(PathBuf, PathBuf)> {
     Some((dir, dst))
 }
 
+// WinPE's interactive recovery shell usually runs as SYSTEM without Winlogon.
+#[cfg(feature = "personal-lite")]
+pub fn is_winpe() -> bool {
+    static WINPE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WINPE.get_or_init(|| {
+        RegKey::predef(HKEY_LOCAL_MACHINE)
+            .open_subkey(r"SYSTEM\CurrentControlSet\Control\MiniNT")
+            .is_ok()
+    })
+}
+
+pub fn is_personal_autostart_launch() -> bool {
+    cfg!(feature = "personal-lite") && std::env::args_os().any(|arg| arg == "--autostart")
+}
+
+#[cfg(feature = "personal-lite")]
+const PERSONAL_AUTOSTART_VALUE: &str = "hb2cpc-remote-control";
+
+// Keeps the per-user Run entry in step with the setting and with where the single-file
+// launcher currently lives, so moving the EXE and starting it once fixes autostart.
+#[cfg(feature = "personal-lite")]
+pub fn sync_personal_autostart() {
+    use base::config::keys::OPTION_PERSONAL_AUTOSTART;
+    use hbb_common::config::LocalConfig;
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+
+    let Some(launcher) = std::env::var_os("RUSTDESK_PERSONAL_LAUNCHER")
+        .map(std::path::PathBuf::from)
+        .filter(|path| path.is_file())
+    else {
+        return;
+    };
+    let run = match RegKey::predef(HKEY_CURRENT_USER)
+        .create_subkey(r"Software\Microsoft\Windows\CurrentVersion\Run")
+    {
+        Ok((key, _)) => key,
+        Err(err) => {
+            log::error!("Cannot open the autostart registry key: {err}");
+            return;
+        }
+    };
+    let result = if LocalConfig::get_option(OPTION_PERSONAL_AUTOSTART) == "N" {
+        match run.delete_value(PERSONAL_AUTOSTART_VALUE) {
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            other => other,
+        }
+    } else {
+        run.set_value(
+            PERSONAL_AUTOSTART_VALUE,
+            &format!("\"{}\" --autostart", launcher.display()),
+        )
+    };
+    if let Err(err) = result {
+        log::error!("Cannot update autostart: {err}");
+    }
+}
+
+#[cfg(feature = "personal-lite")]
+pub fn set_personal_autostart(enable: bool) {
+    use base::config::keys::OPTION_PERSONAL_AUTOSTART;
+    hbb_common::config::LocalConfig::set_option(
+        OPTION_PERSONAL_AUTOSTART.to_owned(),
+        if enable { "Y" } else { "N" }.to_owned(),
+    );
+    sync_personal_autostart();
+}
+
+#[cfg(feature = "personal-lite")]
+pub fn is_system_dark_theme() -> bool {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        .and_then(|key| key.get_value::<u32, _>("AppsUseLightTheme"))
+        .map_or(false, |light| light == 0)
+}
+
+// Sciter leaves the native caption in the system's light style; paint the UI thread's
+// top-level windows to match the in-app header. The caption color is Windows 11 only and
+// older builds ignore it, keeping just the dark/light caption text and buttons.
+#[cfg(feature = "personal-lite")]
+pub fn set_personal_title_bar(dark: bool) {
+    use windows::{core::BOOL, Win32::{
+        Foundation::{COLORREF, HWND, LPARAM},
+        Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE},
+        System::Threading::GetCurrentThreadId,
+        UI::WindowsAndMessaging::{
+            EnumThreadWindows, SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE,
+            SWP_NOSIZE, SWP_NOZORDER,
+        },
+    }};
+
+    unsafe extern "system" fn apply(hwnd: HWND, dark: LPARAM) -> BOOL {
+        let dark = dark.0 != 0;
+        let mode = BOOL::from(dark);
+        let caption = COLORREF(if dark { 0x0028211d } else { 0x00ffffff });
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_USE_IMMERSIVE_DARK_MODE,
+                &mode as *const _ as _,
+                std::mem::size_of::<BOOL>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_CAPTION_COLOR,
+                &caption as *const _ as _,
+                std::mem::size_of::<COLORREF>() as u32,
+            );
+            let _ = SetWindowPos(
+                hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+            );
+        }
+        BOOL::from(true)
+    }
+
+    unsafe {
+        let _ = EnumThreadWindows(GetCurrentThreadId(), Some(apply), LPARAM(dark as isize));
+    }
+}
+
+// Unattended access needs a process running as SYSTEM so the controller can drive the
+// secure desktop (UAC prompts, the logon screen). The portable client only reaches SYSTEM
+// after a local UAC click, which nobody is there to give on an unattended machine. Enabling
+// this registers a SYSTEM service once (a single elevation on that machine) that runs the
+// very portable executable already in place: the service's SYSTEM `--server` and the user's
+// UI then share one executable path, which the IPC peer-executable check requires, so the UI
+// connects to the SYSTEM server instead of starting its own. The service registry key -- not
+// `is_installed()`, which only reports an unrelated MSI-style install at the standard path --
+// is the precise, local signal that *our* unattended mode is active.
+#[cfg(feature = "personal-lite")]
+pub fn personal_service_installed() -> bool {
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(format!(
+            r"SYSTEM\CurrentControlSet\Services\{}",
+            crate::get_app_name()
+        ))
+        .is_ok()
+}
+
+// Unattended access is always on: the first interactive launch on a machine without the service
+// (and without a conflicting RustDesk install) asks for the one-time elevation that installs it,
+// and asks again on the next launch if it was declined. Later launches only restart the service
+// that quitting stopped, which needs no elevation. It runs before this process starts its own
+// server, so the service's SYSTEM `--server` takes the free main IPC pipe without closing this
+// process, and the UI then just connects to it.
+#[cfg(feature = "personal-lite")]
+pub fn maybe_auto_enable_unattended() {
+    if personal_service_installed() && (is_self_service_running() || start_personal_service()) {
+        return;
+    }
+    // A login autostart never prompts; it runs without the service until the user opens the app.
+    if is_personal_autostart_launch() || personal_registered_install() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        log::error!("unattended: cannot locate the current executable");
+        return;
+    };
+    let exe = exe.to_string_lossy().to_string();
+    let config = Config::file().to_string_lossy().to_string();
+    let config2 = hbb_common::config::Config2::file()
+        .to_string_lossy()
+        .to_string();
+    for path in [&exe, &config, &config2] {
+        if path.contains('"') {
+            log::error!("unattended: refusing a path containing a quote: {path}");
+            return;
+        }
+    }
+    // The UI adopts the server's config when it connects, so the SYSTEM server must start with
+    // this user's identity (ID, keys, fixed password) if it already has one. `--import-config`
+    // would skip it: it only imports a config older than the executable, and the launcher
+    // re-extracts the executable.
+    let service_config_dir = format!(
+        "%SystemRoot%\\ServiceProfiles\\LocalService\\AppData\\Roaming\\{}\\config",
+        crate::get_app_name()
+    );
+    // Point the service at the running executable itself, so its SYSTEM `--server` and this UI
+    // resolve to one path and the IPC peer-executable check lets the UI in.
+    // An existing service that would not start (e.g. one installed before the start right below
+    // existed) is repaired in place rather than recreated.
+    // The `sdset` descriptor is the Windows default for a new service plus SERVICE_START (RP) for
+    // interactive users, so a later launch can restart this one service without elevation.
+    // `SoftwareSASGeneration` lets the controller send Ctrl+Alt+Del to the logon screen.
+    // The final wait gives the service time to start `--server` before the UI connects.
+    let script = format!(
+        "
+if not exist \"{service_config_dir}\" md \"{service_config_dir}\"
+if exist \"{config}\" copy /Y \"{config}\" \"{service_config_dir}\\{app}.toml\"
+if exist \"{config2}\" copy /Y \"{config2}\" \"{service_config_dir}\\{app}2.toml\"
+sc query {app} > nul || sc create {app} binPath= \"\\\"{exe}\\\" --service\" start= auto DisplayName= \"Remote Control Service\"
+sc config {app} binPath= \"\\\"{exe}\\\" --service\" start= auto
+sc sdset {app} \"D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWRPLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)\"
+sc start {app}
+reg add \"HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\" /f /v SoftwareSASGeneration /t REG_DWORD /d 1
+\"%SystemRoot%\\System32\\PING.EXE\" -n 6 127.0.0.1 > nul
+",
+        app = crate::get_app_name(),
+    );
+    if let Err(err) = run_cmds(script, false, "unattended-enable") {
+        log::error!("unattended: service install failed or was declined: {err}");
+    }
+}
+
+// Restart the service a quit left stopped. The install granted interactive users SERVICE_START on
+// it, so this needs no elevation; the service puts itself back on automatic start once running.
+#[cfg(feature = "personal-lite")]
+fn start_personal_service() -> bool {
+    if let Err(err) = std::process::Command::new("sc")
+        .args(&["start", &crate::get_app_name()])
+        .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+        .status()
+    {
+        log::error!("unattended: cannot run sc start: {err}");
+        return false;
+    }
+    // Wait for the service's `--server`, so the UI connects to it instead of finding no server.
+    for _ in 0..20 {
+        if matches!(crate::ipc::get_config("id"), Ok(Some(_))) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    log::warn!("unattended: the service did not start");
+    is_self_service_running()
+}
+
+#[cfg(feature = "personal-lite")]
+pub const PERSONAL_STOP_SERVICE: &str = "personal-stop-service";
+
+// Quitting ends unattended access: nothing should keep serving or start at boot once the user has
+// quit. The service stays registered but stopped and on manual start, so the next launch restarts
+// it without another UAC prompt. Changing it needs SYSTEM rights, which the service's own
+// `--server` already has, so the UI asks it over IPC.
+#[cfg(feature = "personal-lite")]
+pub fn request_personal_service_stop() {
+    if personal_service_installed() && is_self_service_running() {
+        allow_err!(crate::ipc::set_config(PERSONAL_STOP_SERVICE, "Y".to_owned()));
+    }
+}
+
+#[cfg(feature = "personal-lite")]
+pub fn stop_personal_service() {
+    if !is_root() || !personal_service_installed() {
+        log::warn!("unattended: ignoring a service stop request outside the SYSTEM server");
+        return;
+    }
+    log::info!("unattended: stopping the service on quit");
+    // Switch to manual start before stopping: stopping the service ends this server process.
+    allow_err!(std::process::Command::new("cmd")
+        .args(&[
+            "/c",
+            &format!(
+                "sc config {app} start= demand & sc stop {app}",
+                app = crate::get_app_name()
+            ),
+        ])
+        .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+        .spawn());
+}
+
+// Run by the service itself on start: a launch that restarted it after a quit brings back the
+// automatic start, so an unexpected reboot during a session still comes back.
+#[cfg(feature = "personal-lite")]
+pub fn personal_service_restore_auto_start() {
+    if !is_root() || !personal_service_installed() {
+        return;
+    }
+    allow_err!(std::process::Command::new("sc")
+        .args(&["config", &crate::get_app_name(), "start=", "auto"])
+        .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+        .status());
+}
+
+#[cfg(feature = "personal-lite")]
+pub const PERSONAL_UNINSTALL_SERVICE: &str = "personal-uninstall-service";
+
+// Ends support for this machine: removes the service and the login autostart, so nothing keeps
+// running or starts at boot once the user quits. A later launch installs the service again with
+// one UAC prompt, as on a new machine. A running service removes itself through its SYSTEM
+// `--server`; a stopped one needs that one elevation now.
+#[cfg(feature = "personal-lite")]
+pub fn uninstall_personal_service() -> bool {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    if let Ok(run) = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(
+        r"Software\Microsoft\Windows\CurrentVersion\Run",
+        winreg::enums::KEY_SET_VALUE,
+    ) {
+        match run.delete_value(PERSONAL_AUTOSTART_VALUE) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                log::error!("Cannot remove autostart: {err}")
+            }
+            _ => {}
+        }
+    }
+    if !personal_service_installed() {
+        return true;
+    }
+    if is_self_service_running()
+        && crate::ipc::set_config(PERSONAL_UNINSTALL_SERVICE, "Y".to_owned()).is_ok()
+    {
+        for _ in 0..40 {
+            if !personal_service_installed() {
+                return true;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
+    }
+    let script = format!(
+        "sc stop {app}\nsc delete {app}\n",
+        app = crate::get_app_name()
+    );
+    if let Err(err) = run_cmds(script, false, "unattended-uninstall") {
+        log::error!("unattended: service removal failed or was declined: {err}");
+    }
+    !personal_service_installed()
+}
+
+#[cfg(feature = "personal-lite")]
+pub fn delete_personal_service() {
+    if !is_root() || !personal_service_installed() {
+        log::warn!("unattended: ignoring a service removal request outside the SYSTEM server");
+        return;
+    }
+    log::info!("unattended: removing the service");
+    // Mark it for deletion first: stopping the service ends this server process, and Windows
+    // drops the registration once it has stopped.
+    allow_err!(std::process::Command::new("cmd")
+        .args(&[
+            "/c",
+            &format!(
+                "sc delete {app} & sc stop {app}",
+                app = crate::get_app_name()
+            ),
+        ])
+        .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+        .spawn());
+}
+
+// Only an install registered with Windows (the Uninstall entry the official installers write) is
+// another RustDesk to stay clear of. `is_installed()` also counts a bare copy at the default path,
+// such as one left behind by an earlier personal build, which would wrongly block the service.
+#[cfg(feature = "personal-lite")]
+fn personal_registered_install() -> bool {
+    let app_name = crate::get_app_name();
+    [
+        get_subkey(&app_name, false),
+        get_subkey(&app_name, true),
+        get_subkey(IS1, false),
+        get_subkey(IS1, true),
+    ]
+    .iter()
+    .any(|subkey| !get_reg_of(subkey, "InstallLocation").is_empty())
+}
+
+pub fn use_personal_pe_host() -> bool {
+    #[cfg(feature = "personal-lite")]
+    return crate::pe_host::use_native_ui();
+    #[cfg(not(feature = "personal-lite"))]
+    false
+}
+
+// The unattended service's SYSTEM `--server` already does the privileged work, so an elevated
+// launch (UAC off, or "Run as administrator") must not also start an idle portable service.
+pub fn personal_service_replaces_portable() -> bool {
+    #[cfg(feature = "personal-lite")]
+    return personal_service_installed();
+    #[cfg(not(feature = "personal-lite"))]
+    false
+}
+
 pub fn is_prelogin() -> bool {
+    #[cfg(feature = "personal-lite")]
+    if is_winpe() {
+        return false;
+    }
     let Some(username) = get_current_session_username() else {
         return false;
     };
@@ -1583,6 +1968,10 @@ fn get_after_install(
 }
 
 pub fn install_me(options: &str, path: String, silent: bool, debug: bool) -> ResultType<()> {
+    #[cfg(feature = "personal")]
+    if config::is_disable_installation() {
+        bail!("Installation is disabled for the portable personal client");
+    }
     // MSI and EXE installations use different registry layouts, so MSI-to-EXE upgrades are not supported.
     let (installed_subkey, _, _, _) = get_install_info();
     if get_windows_installer_state(&installed_subkey)? == Some(true) {
@@ -2315,6 +2704,143 @@ pub fn get_win_key_state() -> bool {
 pub fn quit_gui() {
     std::process::exit(0);
     // unsafe { PostQuitMessage(0) }; // some how not work
+}
+
+#[cfg(feature = "personal")]
+pub fn start_personal_portable_tray() {
+    std::thread::spawn(crate::tray::start_tray);
+}
+
+#[cfg(feature = "personal-lite")]
+static PERSONAL_LITE_WINDOW: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(feature = "personal-lite")]
+static PERSONAL_LITE_HIDE_PENDING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+#[cfg(feature = "personal-lite")]
+const PERSONAL_LITE_TRAY_READY: u32 = WM_APP + 7;
+
+#[cfg(feature = "personal-lite")]
+pub(crate) fn notify_personal_lite_tray_ready() {
+    let window = PERSONAL_LITE_WINDOW.load(Ordering::Acquire) as HWND;
+    if !window.is_null() {
+        unsafe { PostMessageW(window, PERSONAL_LITE_TRAY_READY, 0, 0) };
+    }
+}
+
+#[cfg(feature = "personal-lite")]
+pub fn attach_personal_lite_window(window: HWND) {
+    use std::sync::atomic::Ordering::Relaxed;
+    use winapi::um::commctrl::{DefSubclassProc, SetWindowSubclass};
+
+    unsafe extern "system" fn handle_close(
+        window: HWND,
+        message: u32,
+        wparam: usize,
+        lparam: isize,
+        _id: usize,
+        _data: usize,
+    ) -> isize {
+        if message == WM_CLOSE {
+            PERSONAL_LITE_HIDE_PENDING.store(true, Relaxed);
+        }
+        if message == WM_CLOSE
+            || (message == PERSONAL_LITE_TRAY_READY
+                && PERSONAL_LITE_HIDE_PENDING.load(Relaxed))
+        {
+            let visibility = if crate::tray::personal_tray_ready() {
+                SW_HIDE
+            } else {
+                SW_MINIMIZE
+            };
+            ShowWindow(window, visibility);
+            return 0;
+        }
+        if message == WM_NCDESTROY {
+            PERSONAL_LITE_WINDOW.store(0, Ordering::Release);
+        }
+        DefSubclassProc(window, message, wparam, lparam)
+    }
+
+    if unsafe { SetWindowSubclass(window, Some(handle_close), 1, 0) } != 0 {
+        PERSONAL_LITE_WINDOW.store(window as usize, Ordering::Release);
+    }
+    unsafe { SetPropW(window, wide_string(PERSONAL_LITE_MAIN_PROP).as_ptr(), 1 as _) };
+}
+
+#[cfg(feature = "personal-lite")]
+const PERSONAL_LITE_MAIN_PROP: &str = "hb2cpc-remote-control-main";
+
+// One main window per session: a second launch (e.g. double-clicking the EXE while the
+// autostarted copy sits in the tray) shows the running window and exits.
+#[cfg(feature = "personal-lite")]
+pub fn activate_running_personal_instance() -> bool {
+    use winapi::{shared::winerror::ERROR_ALREADY_EXISTS, um::synchapi::CreateMutexW};
+
+    if crate::pe_host::use_native_ui() {
+        return false;
+    }
+    unsafe {
+        let name = wide_string("Local\\hb2cpc-remote-control-main");
+        let mutex = CreateMutexW(std::ptr::null_mut(), 0, name.as_ptr());
+        if mutex.is_null() || GetLastError() != ERROR_ALREADY_EXISTS {
+            // Keep the handle for the life of the process; the mutex marks the main instance.
+            return false;
+        }
+        CloseHandle(mutex);
+        unsafe extern "system" fn find(window: HWND, found: LPARAM) -> BOOL {
+            let prop = wide_string(PERSONAL_LITE_MAIN_PROP);
+            if !GetPropW(window, prop.as_ptr()).is_null() {
+                *(found as *mut HWND) = window;
+                return FALSE;
+            }
+            TRUE
+        }
+        let mut window: HWND = std::ptr::null_mut();
+        EnumWindows(Some(find), &mut window as *mut HWND as LPARAM);
+        if !window.is_null() {
+            ShowWindow(window, SW_SHOW);
+            ShowWindow(window, SW_RESTORE);
+            SetForegroundWindow(window);
+        }
+        true
+    }
+}
+
+#[cfg(feature = "personal")]
+pub fn show_personal_main_window() -> bool {
+    unsafe {
+        #[cfg(feature = "personal-lite")]
+        let window = PERSONAL_LITE_WINDOW.load(Ordering::Acquire) as HWND;
+        #[cfg(not(feature = "personal-lite"))]
+        let window = {
+            let class = wide_string("FLUTTER_RUNNER_WIN32_WINDOW");
+            let title = wide_string(&crate::get_app_name());
+            FindWindowW(class.as_ptr(), title.as_ptr())
+        };
+        if window.is_null() {
+            return false;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(window, &mut pid);
+        if pid != std::process::id() {
+            return false;
+        }
+        #[cfg(feature = "personal-lite")]
+        PERSONAL_LITE_HIDE_PENDING.store(false, Ordering::Relaxed);
+        ShowWindowAsync(window, SW_RESTORE);
+        SetForegroundWindow(window);
+        true
+    }
+}
+
+#[cfg(feature = "personal")]
+pub fn quit_personal_portable() {
+    #[cfg(feature = "personal-lite")]
+    request_personal_service_stop();
+    crate::input_service::fix_key_down_timeout_at_exit();
+    std::process::exit(0);
 }
 
 pub fn get_user_token(session_id: u32, as_user: bool) -> HANDLE {
@@ -3250,7 +3776,12 @@ pub fn try_lock_tray_single_instance() -> bool {
     };
     // `Local\` is the per session namespace, so the name is scoped to this
     // session already and cannot be squatted by another user.
-    let name = wide_string(&format!("Local\\{}_tray", crate::get_app_name()));
+    let tray_name = if cfg!(feature = "personal-lite") {
+        "personal_lite_tray"
+    } else {
+        "tray"
+    };
+    let name = wide_string(&format!("Local\\{}_{}", crate::get_app_name(), tray_name));
     unsafe {
         // A successful `CreateMutexW` doesn't clear the last error, clear it to
         // reliably detect `ERROR_ALREADY_EXISTS`.
@@ -3339,6 +3870,11 @@ copy /Y \"%RUSTDESK_OUTPUT_DIR%\\{app_name} Tray.lnk\" \"%PROGRAMDATA%\\Microsof
 }
 
 pub fn install_service() -> bool {
+    #[cfg(feature = "personal")]
+    if config::is_disable_installation() {
+        log::warn!("Service installation is disabled for the portable personal client");
+        return true;
+    }
     log::info!("Installing service...");
     let _installing = crate::platform::InstallingService::new();
     let (_, path, _, exe) = get_install_info();

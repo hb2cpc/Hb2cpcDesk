@@ -62,6 +62,9 @@ final isWebOnWindows = isWebOnWindows_;
 final isWebOnLinux = isWebOnLinux_;
 final isWebOnMacOs = isWebOnMacOS_;
 var isMobile = isAndroid || isIOS;
+bool get isPersonalMode =>
+    !isWeb && bind.mainGetBuildinOption(key: kOptionPersonalMode) == 'Y';
+Locale? get personalLocale => isPersonalMode ? const Locale('zh', 'CN') : null;
 var version = '';
 int androidVersion = 0;
 
@@ -644,7 +647,9 @@ final ButtonStyle flatButtonStyle = TextButton.styleFrom(
   ),
 );
 
-List<Locale> supportedLocales = const [
+List<Locale> supportedLocales = isPersonalMode
+    ? const [Locale('zh', 'CN')]
+    : const [
   Locale('en', 'US'),
   Locale('zh', 'CN'),
   Locale('zh', 'TW'),
@@ -2532,6 +2537,10 @@ connectMainDesktop(String id,
     String? password,
     String? connToken,
     bool? isSharedPassword}) async {
+  if (isPersonalMode && (isViewCamera || isTerminal || isTcpTunneling || isRDP)) {
+    showToast(translate('Connection not allowed'));
+    return;
+  }
   if (isFileTransfer) {
     await rustDeskWinManager.newFileTransfer(id,
         password: password,
@@ -2829,7 +2838,8 @@ bool isRunningInPortableMode() {
 Future<void> onActiveWindowChanged() async {
   print(
       "[MultiWindowHandler] active window changed: ${rustDeskWinManager.getActiveWindows()}");
-  if (rustDeskWinManager.getActiveWindows().isEmpty) {
+  if (rustDeskWinManager.getActiveWindows().isEmpty &&
+      !(isWindows && isPersonalMode)) {
     // close all sub windows
     try {
       if (isLinux) {

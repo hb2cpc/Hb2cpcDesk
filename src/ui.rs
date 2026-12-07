@@ -9,7 +9,7 @@ use sciter::Value;
 use hbb_common::{
     allow_err,
     config::{LocalConfig, PeerConfig},
-    log,
+    log, tokio,
 };
 
 #[cfg(not(feature = "flutter"))]
@@ -60,14 +60,13 @@ pub fn start(args: &mut [String]) {
         sciter::set_library(&so_path).ok();
     }
     #[cfg(windows)]
-    // Check if there is a sciter.dll nearby.
     if let Ok(exe) = std::env::current_exe() {
-        if let Some(parent) = exe.parent() {
-            let sciter_dll_path = parent.join("sciter.dll");
-            if sciter_dll_path.exists() {
-                // Try to set the sciter dll.
-                let p = sciter_dll_path.to_string_lossy().to_string();
-                log::debug!("Found dll:{}, \n {:?}", p, sciter::set_library(&p));
+        let library = exe.with_file_name("sciter.dll");
+        if library.is_file() || cfg!(feature = "personal-lite") {
+            if let Err(error) = sciter::set_library(&library.to_string_lossy()) {
+                log::error!("Cannot load Sciter from {}: {error}", library.display());
+                #[cfg(feature = "personal-lite")]
+                return;
             }
         }
     }
@@ -85,6 +84,14 @@ pub fn start(args: &mut [String]) {
     #[cfg(windows)]
     allow_err!(sciter::set_options(sciter::RuntimeOptions::UxTheming(true)));
     frame.set_title(&crate::get_app_name());
+    #[cfg(all(windows, feature = "personal-lite"))]
+    frame.set_title(crate::personal::APP_TITLE);
+    #[cfg(all(windows, feature = "personal-lite"))]
+    if args.is_empty() {
+        crate::platform::windows::attach_personal_lite_window(frame.get_hwnd() as _);
+        crate::platform::windows::start_personal_portable_tray();
+        crate::platform::windows::sync_personal_autostart();
+    }
     #[cfg(target_os = "macos")]
     crate::platform::delegate::make_menubar(frame.get_host(), args.is_empty());
     #[cfg(windows)]
@@ -173,7 +180,11 @@ pub fn start(args: &mut [String]) {
         } else {
             inline::get_remote()
         };
+        #[cfg(feature = "personal-lite")]
+        let html = crate::personal::decorate_html(html);
         frame.load_html(html.as_bytes(), Some(page));
+        #[cfg(all(windows, feature = "personal-lite"))]
+        crate::platform::windows::set_personal_title_bar(crate::personal::is_dark_theme());
     }
     #[cfg(not(feature = "inline"))]
     frame.load_file(&format!(
@@ -186,6 +197,12 @@ pub fn start(args: &mut [String]) {
     let hide_cm = *cm::HIDE_CM.lock().unwrap();
     if !args.is_empty() && args[0] == "--cm" && hide_cm {
         // run_app calls expand(show) + run_loop, we use collapse(hide) + run_loop instead to create a hidden window
+        frame.collapse(true);
+        frame.run_loop();
+        return;
+    }
+    #[cfg(all(windows, feature = "personal-lite"))]
+    if args.is_empty() && crate::platform::windows::is_personal_autostart_launch() {
         frame.collapse(true);
         frame.run_loop();
         return;
@@ -264,6 +281,42 @@ impl UI {
         get_local_option(key)
     }
 
+    fn set_personal_autostart(&self, _enable: bool) {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        crate::platform::windows::set_personal_autostart(_enable);
+    }
+
+    fn is_personal_service_installed(&self) -> bool {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        return crate::platform::windows::personal_service_installed();
+        #[allow(unreachable_code)]
+        false
+    }
+
+    fn uninstall_personal_service(&self) -> bool {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        return crate::platform::windows::uninstall_personal_service();
+        #[allow(unreachable_code)]
+        false
+    }
+
+    fn quit_personal(&self) {
+        #[cfg(all(windows, feature = "personal"))]
+        crate::platform::windows::quit_personal_portable();
+    }
+
+    fn is_system_dark_theme(&self) -> bool {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        return crate::platform::windows::is_system_dark_theme();
+        #[allow(unreachable_code)]
+        false
+    }
+
+    fn set_title_bar_theme(&self, _dark: bool) {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        crate::platform::windows::set_personal_title_bar(_dark);
+    }
+
     fn set_local_option(&self, key: String, value: String) {
         set_local_option(key, value);
     }
@@ -332,6 +385,33 @@ impl UI {
 
     fn get_sound_inputs(&self) -> Value {
         Value::from_iter(get_sound_inputs())
+    }
+
+    fn encode_server_config(&self, host: String, relay: String, api: String, key: String) -> String {
+        encode_server_config(&host, &relay, &api, &key)
+    }
+
+    fn decode_server_config(&self, text: String) -> Value {
+        let mut m = Value::map();
+        if let Some([host, relay, api, key]) = decode_server_config(&text) {
+            m.set_item("host", host);
+            m.set_item("relay", relay);
+            m.set_item("api", api);
+            m.set_item("key", key);
+        }
+        m
+    }
+
+    fn query_onlines(&self, ids: String) {
+        query_peer_online_states(ids);
+    }
+
+    fn get_online_states(&self) -> Value {
+        let mut m = Value::map();
+        for (id, online) in PEER_ONLINE_STATES.lock().unwrap().iter() {
+            m.set_item(id.as_str(), *online);
+        }
+        m
     }
 
     fn set_options(&self, v: Value) {
@@ -492,6 +572,21 @@ impl UI {
 
     fn new_remote(&mut self, id: String, remote_type: String, force_relay: bool) {
         new_remote(id, remote_type, force_relay)
+    }
+
+    fn new_remote_with_password(
+        &mut self,
+        id: String,
+        remote_type: String,
+        force_relay: bool,
+        password: String,
+    ) {
+        #[cfg(feature = "personal")]
+        crate::ui_interface::new_remote_with_password(id, remote_type, force_relay, password);
+        #[cfg(not(feature = "personal"))]
+        new_remote(id, remote_type, force_relay);
+        #[cfg(not(feature = "personal"))]
+        let _ = password;
     }
 
     fn is_process_trusted(&mut self, _prompt: bool) -> bool {
@@ -743,6 +838,7 @@ impl sciter::EventHandler for UI {
         fn closing(i32, i32, i32, i32);
         fn get_size();
         fn new_remote(String, String, bool);
+        fn new_remote_with_password(String, String, bool, String);
         fn send_wol(String);
         fn remove_peer(String);
         fn remove_discovered(String);
@@ -777,6 +873,12 @@ impl sciter::EventHandler for UI {
         fn get_options();
         fn get_option(String);
         fn get_local_option(String);
+        fn set_personal_autostart(bool);
+        fn is_personal_service_installed();
+        fn uninstall_personal_service();
+        fn quit_personal();
+        fn is_system_dark_theme();
+        fn set_title_bar_theme(bool);
         fn set_local_option(String, String);
         fn get_peer_option(String, String);
         fn peer_has_password(String);
@@ -785,6 +887,10 @@ impl sciter::EventHandler for UI {
         fn get_license();
         fn test_if_valid_server(String, bool);
         fn get_sound_inputs();
+        fn encode_server_config(String, String, String, String);
+        fn decode_server_config(String);
+        fn query_onlines(String);
+        fn get_online_states();
         fn set_options(Value);
         fn set_option(String, String);
         fn get_software_update_url();
@@ -857,6 +963,84 @@ fn get_sound_inputs() -> Vec<String> {
         .collect()
 }
 
+// The official client's shared server string: its JSON, base64url-encoded, characters reversed.
+fn encode_server_config(host: &str, relay: &str, api: &str, key: &str) -> String {
+    use hbb_common::base64::{engine::general_purpose::URL_SAFE, Engine as _};
+    // Keys in the official order, so both clients produce the same string.
+    let json = format!(
+        "{{\"host\":{},\"relay\":{},\"api\":{},\"key\":{}}}",
+        serde_json::Value::from(host.trim()),
+        serde_json::Value::from(relay.trim()),
+        serde_json::Value::from(api.trim()),
+        serde_json::Value::from(key.trim()),
+    );
+    URL_SAFE.encode(json).chars().rev().collect()
+}
+
+// Accepts the shared string (either base64 alphabet, padded or not) or plain JSON, as the
+// official client does. Returns [host, relay, api, key] when it names an ID server.
+fn decode_server_config(text: &str) -> Option<[String; 4]> {
+    use hbb_common::base64::{engine::general_purpose::STANDARD_NO_PAD, Engine as _};
+    let text = text.trim();
+    let json: serde_json::Value = serde_json::from_str(text).ok().or_else(|| {
+        let normalized: String = text
+            .chars()
+            .rev()
+            .filter(|c| !c.is_whitespace() && *c != '=')
+            .map(|c| match c {
+                '-' => '+',
+                '_' => '/',
+                c => c,
+            })
+            .collect();
+        serde_json::from_slice(&STANDARD_NO_PAD.decode(normalized).ok()?).ok()
+    })?;
+    let field = |name: &str| {
+        json.get(name)
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    let host = field("host");
+    if host.is_empty() {
+        return None;
+    }
+    Some([host, field("relay"), field("api"), field("key")])
+}
+
+lazy_static::lazy_static! {
+    static ref PEER_ONLINE_STATES: Mutex<HashMap<String, bool>> = Default::default();
+}
+static QUERYING_ONLINES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+// The script polls `get_online_states`; one query runs at a time, on its own thread.
+fn query_peer_online_states(ids: String) {
+    use std::sync::atomic::Ordering;
+    let ids: Vec<String> = ids
+        .split(',')
+        .filter(|id| !id.is_empty())
+        .map(str::to_owned)
+        .collect();
+    if ids.is_empty() || QUERYING_ONLINES.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        run_peer_online_query(ids);
+        QUERYING_ONLINES.store(false, Ordering::SeqCst);
+    });
+}
+
+#[tokio::main(flavor = "current_thread")]
+async fn run_peer_online_query(ids: Vec<String>) {
+    crate::client::peer_online::query_online_states(ids, |onlines, offlines| {
+        let mut states = PEER_ONLINE_STATES.lock().unwrap();
+        states.extend(onlines.into_iter().map(|id| (id, true)));
+        states.extend(offlines.into_iter().map(|id| (id, false)));
+    })
+    .await;
+}
+
 // sacrifice some memory
 pub fn value_crash_workaround(values: &[Value]) -> Arc<Vec<Value>> {
     let persist = Arc::new(values.to_vec());
@@ -864,6 +1048,16 @@ pub fn value_crash_workaround(values: &[Value]) -> Arc<Vec<Value>> {
     persist
 }
 
+#[cfg(feature = "personal-lite")]
+pub fn get_icon() -> String {
+    use hbb_common::base64::{engine::general_purpose::STANDARD, Engine as _};
+    format!(
+        "data:image/png;base64,{}",
+        STANDARD.encode(include_bytes!("../res/personal/icon.png"))
+    )
+}
+
+#[cfg(not(feature = "personal-lite"))]
 pub fn get_icon() -> String {
     // 128x128
     #[cfg(target_os = "macos")]
@@ -874,5 +1068,33 @@ pub fn get_icon() -> String {
     #[cfg(not(target_os = "macos"))] // 128x128 no padding
     {
         "data:image/png;base64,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".into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const SHARED: &str = "=0nI9MmYhtST302V5ljNRhDWYdTQ0NkcDx2Sn50T14WUR90ZTNjNiojI5V2aiwiIiojIpBXYiwiIwUjMugTOuYDMy4yMyEjI6ISehxWZyJCLiATNy4CO54iNwIjLzITMiojI0N3boJye";
+
+    #[test]
+    fn server_config_round_trips_in_official_format() {
+        let key = "63SgOQQn5ONgKlCrCtA7XX8Q69yWm7M+abc=";
+        assert_eq!(
+            encode_server_config("123.206.98.250", "123.206.98.250", "", key),
+            SHARED
+        );
+        let fields = [
+            "123.206.98.250".to_owned(),
+            "123.206.98.250".to_owned(),
+            String::new(),
+            key.to_owned(),
+        ];
+        assert_eq!(decode_server_config(SHARED), Some(fields.clone()));
+        let json = format!(
+            "{{\"host\":\"123.206.98.250\",\"relay\":\"123.206.98.250\",\"api\":\"\",\"key\":\"{key}\"}}"
+        );
+        assert_eq!(decode_server_config(&json), Some(fields));
+        assert_eq!(decode_server_config("not a config"), None);
     }
 }

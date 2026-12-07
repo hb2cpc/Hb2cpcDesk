@@ -377,6 +377,12 @@ class _DesktopTabState extends State<DesktopTab>
   @override
   void onWindowFocus() {
     stateGlobal.isFocused.value = true;
+    if (isWindows &&
+        isPersonalMode &&
+        tabType == DesktopTabType.main &&
+        !rustDeskWinManager.getActiveWindows().contains(kMainWindowId)) {
+      rustDeskWinManager.registerActiveWindow(kMainWindowId);
+    }
   }
 
   @override
@@ -432,7 +438,16 @@ class _DesktopTabState extends State<DesktopTab>
 
   @override
   void onWindowClose() async {
-    mainWindowClose() async => await windowManager.hide();
+    mainWindowClose() async {
+      if (isWindows &&
+          isPersonalMode &&
+          tabType == DesktopTabType.main &&
+          bind.mainGetCommonSync(key: 'personal-tray-ready') != 'true') {
+        await windowManager.minimize();
+        return;
+      }
+      await windowManager.hide();
+    }
     notMainWindowClose(WindowController windowController) async {
       if (controller.length != 0) {
         debugPrint("close not empty multiwindow from taskbar");

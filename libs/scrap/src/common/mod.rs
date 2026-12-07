@@ -51,6 +51,10 @@ pub use self::convert::*;
 pub const STRIDE_ALIGN: usize = 64; // commonly used in libvpx vpx_img_alloc caller
 pub const HW_STRIDE_ALIGN: usize = 0; // recommended by av_frame_get_buffer
 
+#[cfg(not(feature = "no-av1"))]
+pub mod aom;
+#[cfg(feature = "no-av1")]
+#[path = "aom_off.rs"]
 pub mod aom;
 #[cfg(not(any(target_os = "ios")))]
 pub mod camera;

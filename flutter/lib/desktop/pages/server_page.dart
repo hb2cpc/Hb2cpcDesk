@@ -555,7 +555,8 @@ class _CmHeaderState extends State<_CmHeader>
             ),
           ),
           Offstage(
-            offstage: !client.authorized ||
+            offstage: (isPersonalMode && client.type_() != ClientType.file) ||
+                !client.authorized ||
                 (client.type_() != ClientType.remote &&
                     client.type_() != ClientType.file &&
                     client.type_() != ClientType.camera),
@@ -806,7 +807,7 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
                         translate('Enable remote restart'),
                         canModify: canModifyPermission,
                       ),
-                      buildPermissionIcon(
+                      if (!isPersonalMode) buildPermissionIcon(
                         client.recording,
                         Icons.videocam_rounded,
                         (enabled) {
@@ -822,7 +823,7 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
                         canModify: canModifyPermission,
                       ),
                       // only windows support block input
-                      if (isWindows)
+                      if (isWindows && !isPersonalMode)
                         buildPermissionIcon(
                           client.blockInput,
                           Icons.block,
@@ -838,7 +839,7 @@ class _PrivilegeBoardState extends State<_PrivilegeBoard> {
                           translate('Enable blocking user input'),
                           canModify: canModifyPermission,
                         ),
-                      if (bind.mainSupportedPrivacyModeImpls() != '[]')
+                      if (!isPersonalMode && bind.mainSupportedPrivacyModeImpls() != '[]')
                         buildPermissionIcon(
                           client.privacyMode,
                           Icons.visibility_off,

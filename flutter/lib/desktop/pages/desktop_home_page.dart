@@ -579,6 +579,7 @@ class _DesktopHomePageState extends State<DesktopHomePage>
       bool? closeButton,
       String? closeOption}) {
     if (bind.mainGetBuildinOption(key: kOptionHideHelpCards) == 'Y' &&
+        !(isPersonalMode && btnText != 'Update' && btnText != 'Download') &&
         content != 'install_daemon_tip') {
       return const SizedBox();
     }

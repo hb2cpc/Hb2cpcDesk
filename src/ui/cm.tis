@@ -1,6 +1,7 @@
 view.windowFrame = is_osx ? #extended : #solid;
 
 var body;
+var personal_cm = self.attributes.hasClass("personal-window");
 var connections = [];
 var show_chat = false;
 var show_elevation = true;
@@ -44,6 +45,7 @@ class Body: Reactor.Component
         var disconnected = c.disconnected;
         var show_elevation_btn = handler.can_elevate() && show_elevation && !c.is_file_transfer && !c.is_view_camera && !c.is_terminal && c.port_forward.length == 0;
         var show_accept_btn = handler.get_option('approve-mode') != 'password';
+        if (personal_cm) return this.renderPersonal(c, auth, disconnected, show_elevation_btn, show_accept_btn);
        // below size:* is a workaround for Linux, it already set in css, but not work, shit sciter
         return <div .content style="size:*">
             <div .left-panel>
@@ -95,6 +97,31 @@ class Body: Reactor.Component
             </div>
             <div .right-panel style={right_style}>
                 {c.is_file_transfer || c.is_terminal || c.port_forward ? "" : <ChatBox msgs={c.msgs} callback={callback} />}
+            </div>
+        </div>;
+    }
+
+    function renderPersonal(c, auth, disconnected, show_elevation_btn, show_accept_btn) {
+        var status = disconnected ? translate('Disconnected') :
+            (auth ? translate('Connected') : "请求控制本机");
+        return <div .pc-wrap>
+            <div .pc-peer>
+                {c.avatar ? <img .pc-avatar src={c.avatar} /> : <div .pc-avatar>{c.name[0].toUpperCase()}</div>}
+                <div .pc-text>
+                    <div .pc-name>{c.name}</div>
+                    <div .pc-sub>{c.peer_id}</div>
+                    <div class={"pc-status" + (disconnected ? " off" : (auth ? " on" : " wait"))}>
+                        {status}{auth && !disconnected ? <span #time>{getElapsed(c.time, c.now)}</span> : ""}
+                        {c.is_file_transfer ? " · " + translate('Transfer file') : ""}
+                    </div>
+                </div>
+            </div>
+            <div .pc-actions>
+                {!auth && !disconnected && show_accept_btn ? <button #accept .control .button>允许</button> : ""}
+                {!auth && !disconnected ? <button #dismiss .control .outline>{translate('Dismiss')}</button> : ""}
+                {auth && !disconnected && show_elevation_btn ? <button #elevate .control .outline>提升权限</button> : ""}
+                {auth && !disconnected ? <button #disconnect .control .button>{translate('Disconnect')}</button> : ""}
+                {disconnected ? <button #close .control .button>{translate('Close')}</button> : ""}
             </div>
         </div>;
     }
@@ -399,6 +426,9 @@ handler.addConnection = function(id, is_file_transfer, is_view_camera, is_termin
         if (c.id == id) conn = c;
     });
     if (conn) {
+        if (personal_cm && authorized && !conn.authorized) {
+            self.timer(3s, function() { setWindowState(View.WINDOW_MINIMIZED); });
+        }
         conn.authorized = authorized;
         conn.privacy_mode = privacy_mode;
         update();
@@ -485,6 +515,13 @@ view << event statechange {
 
 function self.ready() {
     adjustBorder();
+    if (personal_cm) {
+        var (wx, wy, ww, wh) = view.screenBox(#workarea, #rectw);
+        var pw = scaleIt(320);
+        var ph = scaleIt(190);
+        view.move(wx + ww - pw - scaleIt(12), wy + wh - ph - scaleIt(12), pw, ph);
+        return;
+    }
     var (sw, sh) = view.screenBox(#workarea, #dimension);
     var w = scaleIt(300);
     var h = scaleIt(400);

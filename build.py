@@ -118,6 +118,9 @@ def make_parser():
              'Available: [Not used for now]. Special value is "ALL" and empty "". Default is empty.')
     parser.add_argument('--flutter', action='store_true',
                         help='Build flutter package', default=False)
+    parser.add_argument('--personal', action='store_true',
+                        help='Build the simplified personal desktop client (requires --flutter)',
+                        default=False)
     parser.add_argument(
         '--hwcodec',
         action='store_true',
@@ -314,6 +317,10 @@ def linux_packaging_branch():
 
 def get_features(args):
     features = ['inline'] if not args.flutter else []
+    if args.personal:
+        if not args.flutter:
+            raise Exception('--personal requires --flutter')
+        features.append('personal')
     if args.hwcodec:
         features.append('hwcodec')
     if args.vram:

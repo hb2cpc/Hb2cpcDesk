@@ -53,6 +53,7 @@ enum SettingsTabKey {
   safety,
   network,
   display,
+  other,
   account,
   printer,
   about,
@@ -60,25 +61,36 @@ enum SettingsTabKey {
 
 class DesktopSettingPage extends StatefulWidget {
   final SettingsTabKey initialTabkey;
-  static final List<SettingsTabKey> tabKeys = [
-    if (bind.mainGetBuildinOption(key: kOptionHideGeneralSetting) != 'Y')
-      SettingsTabKey.general,
-    if (!isWeb &&
-        !bind.isOutgoingOnly() &&
-        !bind.isDisableSettings() &&
-        bind.mainGetBuildinOption(key: kOptionHideSecuritySetting) != 'Y')
-      SettingsTabKey.safety,
-    if (!bind.isDisableSettings() &&
-        bind.mainGetBuildinOption(key: kOptionHideNetworkSetting) != 'Y')
-      SettingsTabKey.network,
-    if (!bind.isIncomingOnly()) SettingsTabKey.display,
-    if (!bind.isDisableAccount()) SettingsTabKey.account,
-    if (isWindows &&
-        !bind.isDisableSettings() &&
-        bind.mainGetBuildinOption(key: kOptionHideRemotePrinterSetting) != 'Y')
-      SettingsTabKey.printer,
-    SettingsTabKey.about,
-  ];
+  static bool get _showPasswordSettings =>
+      !isWeb &&
+      !bind.isOutgoingOnly() &&
+      !bind.isDisableSettings() &&
+      bind.mainGetBuildinOption(key: kOptionHideSecuritySetting) != 'Y';
+
+  static bool get _showNetworkSettings =>
+      !bind.isDisableSettings() &&
+      bind.mainGetBuildinOption(key: kOptionHideNetworkSetting) != 'Y';
+
+  static final List<SettingsTabKey> tabKeys = isPersonalMode
+      ? const [
+          SettingsTabKey.general,
+          SettingsTabKey.other,
+          SettingsTabKey.about
+        ]
+      : [
+          if (bind.mainGetBuildinOption(key: kOptionHideGeneralSetting) != 'Y')
+            SettingsTabKey.general,
+          if (_showPasswordSettings) SettingsTabKey.safety,
+          if (_showNetworkSettings) SettingsTabKey.network,
+          if (!bind.isIncomingOnly()) SettingsTabKey.display,
+          if (!bind.isDisableAccount()) SettingsTabKey.account,
+          if (isWindows &&
+              !bind.isDisableSettings() &&
+              bind.mainGetBuildinOption(key: kOptionHideRemotePrinterSetting) !=
+                  'Y')
+            SettingsTabKey.printer,
+          SettingsTabKey.about,
+        ];
 
   DesktopSettingPage({Key? key, required this.initialTabkey}) : super(key: key);
 
@@ -87,6 +99,10 @@ class DesktopSettingPage extends StatefulWidget {
       _DesktopSettingPageState(initialTabkey);
 
   static void switch2page(SettingsTabKey page) {
+    if (isPersonalMode &&
+        (page == SettingsTabKey.safety || page == SettingsTabKey.network)) {
+      page = SettingsTabKey.general;
+    }
     try {
       int index = tabKeys.indexOf(page);
       if (index == -1) {
@@ -196,6 +212,10 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           settingTabs
               .add(_TabInfo(tab, 'Network', Icons.link_outlined, Icons.link));
           break;
+        case SettingsTabKey.other:
+          settingTabs.add(_TabInfo(
+              tab, 'Other', Icons.tune_outlined, Icons.tune));
+          break;
         case SettingsTabKey.display:
           settingTabs.add(_TabInfo(tab, 'Display',
               Icons.desktop_windows_outlined, Icons.desktop_windows));
@@ -229,6 +249,9 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
           break;
         case SettingsTabKey.network:
           children.add(const _Network());
+          break;
+        case SettingsTabKey.other:
+          children.add(const _General(advanced: true));
           break;
         case SettingsTabKey.display:
           children.add(const _Display());
@@ -394,7 +417,9 @@ class _DesktopSettingPageState extends State<DesktopSettingPage>
 //#region pages
 
 class _General extends StatefulWidget {
-  const _General({Key? key}) : super(key: key);
+  const _General({this.advanced = false});
+
+  final bool advanced;
 
   @override
   State<_General> createState() => _GeneralState();
@@ -408,9 +433,30 @@ class _GeneralState extends State<_General> {
 
   @override
   Widget build(BuildContext context) {
-    final scrollController = ScrollController();
+    if (isPersonalMode) {
+      return ListView(
+        key: PageStorageKey(
+            widget.advanced ? 'personal-other' : 'personal-general'),
+        children: widget.advanced
+            ? [
+                ...other(),
+                const _Display(section: _DisplaySection.advanced),
+                if (!isWeb) const WaylandCard(),
+              ]
+            : [
+                if (DesktopSettingPage._showPasswordSettings)
+                  const _PasswordCard(locked: false),
+                if (DesktopSettingPage._showNetworkSettings)
+                  const _NetworkCard(locked: false),
+                const _Display(section: _DisplaySection.common),
+                theme(),
+                if (!isWeb) audio(context),
+              ],
+      ).marginOnly(bottom: _kListViewBottomMargin);
+    }
+
     return ListView(
-      controller: scrollController,
+      controller: ScrollController(),
       children: [
         if (!isWeb) service(),
         theme(),
@@ -418,8 +464,8 @@ class _GeneralState extends State<_General> {
         if (!isWeb) hwcodec(),
         if (!isWeb) audio(context),
         if (!isWeb) record(context),
-        if (!isWeb) WaylandCard(),
-        other()
+        if (!isWeb) const WaylandCard(),
+        ...other(),
       ],
     ).marginOnly(bottom: _kListViewBottomMargin);
   }
@@ -452,7 +498,7 @@ class _GeneralState extends State<_General> {
   }
 
   Widget service() {
-    if (bind.isOutgoingOnly()) {
+    if (isPersonalMode || bind.isOutgoingOnly()) {
       return const Offstage();
     }
 
@@ -479,198 +525,262 @@ class _GeneralState extends State<_General> {
     });
   }
 
-  Widget other() {
+  List<Widget> other() {
     final incomingOnly = bind.isIncomingOnly();
     final outgoingOnly = bind.isOutgoingOnly();
     final showAutoUpdate = (isWindows && bind.mainIsInstalled()) ||
-    (isMacOS && bind.mainIsInstalled() && bind.mainIsInstalledDaemon(prompt: false) && !bind.isCustomClient());
-    final children = <Widget>[
+        (isMacOS &&
+            bind.mainIsInstalled() &&
+            bind.mainIsInstalledDaemon(prompt: false) &&
+            !bind.isCustomClient());
+    final children = <(String, Widget)>[
       if (!isWeb && !incomingOnly)
-        _OptionCheckBox(context, 'Confirm before closing multiple tabs',
-            kOptionEnableConfirmClosingTabs,
-            isServer: false),
+        (
+          '窗口与工具栏',
+          _OptionCheckBox(context, 'Confirm before closing multiple tabs',
+              kOptionEnableConfirmClosingTabs,
+              isServer: false)
+        ),
       if (!incomingOnly)
-        _OptionCheckBox(
-          context,
-          'allow-remote-toolbar-docking-any-edge',
-          kOptionAllowMultiEdgeToolbarDock,
-          isServer: false,
-          update: (_) {
-            reloadAllWindows();
-          },
+        (
+          '窗口与工具栏',
+          _OptionCheckBox(
+            context,
+            'allow-remote-toolbar-docking-any-edge',
+            kOptionAllowMultiEdgeToolbarDock,
+            isServer: false,
+            update: (_) {
+              reloadAllWindows();
+            },
+          )
         ),
       if (!isWeb && !outgoingOnly)
-        _OptionCheckBox(context, 'Adaptive bitrate', kOptionEnableAbr),
-      if (!isWeb) wallpaper(),
-      if (!isWeb && !incomingOnly) ...[
-        _OptionCheckBox(
-          context,
-          'Open connection in new tab',
-          kOptionOpenNewConnInTabs,
-          isServer: false,
+        (
+          '屏幕采集与渲染',
+          _OptionCheckBox(context, 'Adaptive bitrate', kOptionEnableAbr)
         ),
-        Tooltip(
-          message: translate('port-forward-mux-tip'),
-          child: _OptionCheckBox(
+      if (!isWeb) ('屏幕采集与渲染', wallpaper()),
+      if (!isWeb && !incomingOnly) ...[
+        (
+          '窗口与工具栏',
+          _OptionCheckBox(
             context,
-            'Reuse one connection for port forwarding',
-            kOptionEnablePortForwardMux,
+            'Open connection in new tab',
+            kOptionOpenNewConnInTabs,
             isServer: false,
-          ),
+          )
+        ),
+        (
+          '连接与网络',
+          Tooltip(
+            message: translate('port-forward-mux-tip'),
+            child: _OptionCheckBox(
+              context,
+              'Reuse one connection for port forwarding',
+              kOptionEnablePortForwardMux,
+              isServer: false,
+            ),
+          )
         ),
         // though this is related to GUI, but opengl problem affects all users, so put in config rather than local
         if (isLinux)
-          Tooltip(
-            message: translate('software_render_tip'),
-            child: _OptionCheckBox(
-              context,
-              "Always use software rendering",
-              kOptionAllowAlwaysSoftwareRender,
-            ),
+          (
+            '屏幕采集与渲染',
+            Tooltip(
+              message: translate('software_render_tip'),
+              child: _OptionCheckBox(
+                context,
+                "Always use software rendering",
+                kOptionAllowAlwaysSoftwareRender,
+              ),
+            )
           ),
         if (!isWeb)
-          Tooltip(
-            message: translate('texture_render_tip'),
-            child: _OptionCheckBox(
-              context,
-              "Use texture rendering",
-              kOptionTextureRender,
-              optGetter: bind.mainGetUseTextureRender,
-              optSetter: (k, v) async =>
-                  await bind.mainSetLocalOption(key: k, value: v ? 'Y' : 'N'),
-            ),
+          (
+            '屏幕采集与渲染',
+            Tooltip(
+              message: translate('texture_render_tip'),
+              child: _OptionCheckBox(
+                context,
+                "Use texture rendering",
+                kOptionTextureRender,
+                optGetter: bind.mainGetUseTextureRender,
+                optSetter: (k, v) async =>
+                    await bind.mainSetLocalOption(key: k, value: v ? 'Y' : 'N'),
+              ),
+            )
           ),
         if (isWindows)
-          Tooltip(
-            message: translate('d3d_render_tip'),
-            child: _OptionCheckBox(
-              context,
-              "Use D3D rendering",
-              kOptionD3DRender,
-              isServer: false,
-            ),
+          (
+            '屏幕采集与渲染',
+            Tooltip(
+              message: translate('d3d_render_tip'),
+              child: _OptionCheckBox(
+                context,
+                "Use D3D rendering",
+                kOptionD3DRender,
+                isServer: false,
+              ),
+            )
           ),
       ],
-      if (!isWeb && !bind.isCustomClient())
-        _OptionCheckBox(
-          context,
-          'Check for software update on startup',
-          kOptionEnableCheckUpdate,
-          isServer: false,
+      if (!isWeb && !isPersonalMode && !bind.isCustomClient())
+        (
+          '更新',
+          _OptionCheckBox(
+            context,
+            'Check for software update on startup',
+            kOptionEnableCheckUpdate,
+            isServer: false,
+          )
         ),
-      if (showAutoUpdate)
-        _OptionCheckBox(
-          context,
-          'Auto update',
-          kOptionAllowAutoUpdate,
-          isServer: true,
+      if (showAutoUpdate && !isPersonalMode)
+        (
+          '更新',
+          _OptionCheckBox(
+            context,
+            'Auto update',
+            kOptionAllowAutoUpdate,
+            isServer: true,
+          )
         ),
       if (isWindows && !outgoingOnly)
-        _OptionCheckBox(
-          context,
-          'Capture screen using DirectX',
-          kOptionDirectxCapture,
+        (
+          '屏幕采集与渲染',
+          _OptionCheckBox(
+            context,
+            'Capture screen using DirectX',
+            kOptionDirectxCapture,
+          )
         ),
       if (!isWeb && !incomingOnly) ...[
-        _OptionCheckBox(
-          context,
-          'Enable TCP hole punching',
-          kOptionEnableTcpPunch,
-          isServer: false,
+        (
+          '连接与网络',
+          _OptionCheckBox(
+            context,
+            'Enable TCP hole punching',
+            kOptionEnableTcpPunch,
+            isServer: false,
+          )
         ),
-        _OptionCheckBox(
-          context,
-          'Enable UDP hole punching',
-          kOptionEnableUdpPunch,
-          isServer: false,
+        (
+          '连接与网络',
+          _OptionCheckBox(
+            context,
+            'Enable UDP hole punching',
+            kOptionEnableUdpPunch,
+            isServer: false,
+          )
         ),
-        _OptionCheckBox(
-          context,
-          'Enable IPv6 P2P connection',
-          kOptionEnableIpv6Punch,
-          isServer: false,
+        (
+          '连接与网络',
+          _OptionCheckBox(
+            context,
+            'Enable IPv6 P2P connection',
+            kOptionEnableIpv6Punch,
+            isServer: false,
+          )
         ),
       ],
-      if (!incomingOnly) ...webrtcOptions(context),
+      if (!incomingOnly)
+        ...webrtcOptions(context).map((child) => ('连接与网络', child)),
       if (!isWeb && !incomingOnly)
-        Tooltip(
-          message: translate('sync-clipboard-between-sessions-tip'),
-          child: _OptionCheckBox(
-            context,
-            'Sync clipboard between sessions',
-            kOptionAllowSyncClipboardBetweenSessions,
-            isServer: false,
-          ),
+        (
+          '剪贴板与文件',
+          Tooltip(
+            message: translate('sync-clipboard-between-sessions-tip'),
+            child: _OptionCheckBox(
+              context,
+              'Sync clipboard between sessions',
+              kOptionAllowSyncClipboardBetweenSessions,
+              isServer: false,
+            ),
+          )
         ),
     ];
 
     // Add client-side wakelock option for desktop platforms
     if (!bind.isIncomingOnly()) {
-      children.add(_OptionCheckBox(
-        context,
-        'keep-awake-during-outgoing-sessions-label',
-        kOptionKeepAwakeDuringOutgoingSessions,
-        isServer: false,
+      children.add((
+        '会话行为',
+        _OptionCheckBox(
+          context,
+          'keep-awake-during-outgoing-sessions-label',
+          kOptionKeepAwakeDuringOutgoingSessions,
+          isServer: false,
+        )
       ));
     }
 
     if (!bind.isDisableAccount()) {
-      children.add(_OptionCheckBox(
-        context,
-        'note-at-conn-end-tip',
-        kOptionAllowAskForNoteAtEndOfConnection,
-        isServer: false,
-        optSetter: (key, value) async {
-          if (value && !gFFI.userModel.isLogin) {
-            final res = await loginDialog();
-            if (res != true) return;
-          }
-          await mainSetLocalBoolOption(key, value);
-        },
+      children.add((
+        '会话行为',
+        _OptionCheckBox(
+          context,
+          'note-at-conn-end-tip',
+          kOptionAllowAskForNoteAtEndOfConnection,
+          isServer: false,
+          optSetter: (key, value) async {
+            if (value && !gFFI.userModel.isLogin) {
+              final res = await loginDialog();
+              if (res != true) return;
+            }
+            await mainSetLocalBoolOption(key, value);
+          },
+        )
       ));
     }
-    children.add(_OptionCheckBox(
-      context,
-      'Show monitor switch button on the main toolbar',
-      kOptionAllowMonitorSwitchMainToolbar,
-      isServer: false,
-      update: (enabled) async {
-        if (!enabled) {
-          await mainSetLocalBoolOption(
-              kOptionAllowMonitorSwitchMinToolbar, false);
-        }
-        if (mounted) setState(() {});
-        reloadAllWindows();
-        if (enabled) {
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            final ctx = _minToolbarOptionKey.currentContext;
-            if (ctx != null) {
-              Scrollable.ensureVisible(
-                ctx,
-                alignment: 0.5,
-                duration: const Duration(milliseconds: 250),
-                curve: Curves.easeInOut,
-              );
-            }
-          });
-        }
-      },
+    children.add((
+      '窗口与工具栏',
+      _OptionCheckBox(
+        context,
+        'Show monitor switch button on the main toolbar',
+        kOptionAllowMonitorSwitchMainToolbar,
+        isServer: false,
+        update: (enabled) async {
+          if (!enabled) {
+            await mainSetLocalBoolOption(
+                kOptionAllowMonitorSwitchMinToolbar, false);
+          }
+          if (mounted) setState(() {});
+          reloadAllWindows();
+          if (enabled) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              final ctx = _minToolbarOptionKey.currentContext;
+              if (ctx != null) {
+                Scrollable.ensureVisible(
+                  ctx,
+                  alignment: 0.5,
+                  duration: const Duration(milliseconds: 250),
+                  curve: Curves.easeInOut,
+                );
+              }
+            });
+          }
+        },
+      )
     ));
     if (mainGetLocalBoolOptionSync(kOptionAllowMonitorSwitchMainToolbar)) {
-      children.add(KeyedSubtree(
-        key: _minToolbarOptionKey,
-        child: _OptionCheckBox(
-          context,
-          'Show on the minimized toolbar',
-          kOptionAllowMonitorSwitchMinToolbar,
-          isServer: false,
-          update: (_) {
-            reloadAllWindows();
-          },
-        ).marginOnly(left: _kCheckBoxLeftMargin * 3),
+      children.add((
+        '窗口与工具栏',
+        KeyedSubtree(
+          key: _minToolbarOptionKey,
+          child: _OptionCheckBox(
+            context,
+            'Show on the minimized toolbar',
+            kOptionAllowMonitorSwitchMinToolbar,
+            isServer: false,
+            update: (_) {
+              reloadAllWindows();
+            },
+          ).marginOnly(left: _kCheckBoxLeftMargin * 3),
+        )
       ));
     }
-    return _Card(title: 'Other', children: children);
+    if (isPersonalMode) return _groupedOptionCards(children);
+    return [
+      _Card(title: 'Other', children: [for (final row in children) row.$2])
+    ];
   }
 
   Widget wallpaper() {
@@ -860,11 +970,14 @@ class _GeneralState extends State<_General> {
       Map<String, String> langsMap = {for (var v in langsList) v[0]: v[1]};
       List<String> keys = langsMap.keys.toList();
       List<String> values = langsMap.values.toList();
-      keys.insert(0, defaultOptionLang);
-      values.insert(0, translate('Default'));
+      if (!isPersonalMode) {
+        keys.insert(0, defaultOptionLang);
+        values.insert(0, translate('Default'));
+      }
       String currentKey = bind.mainGetLocalOption(key: kCommConfKeyLang);
+      if (isPersonalMode) currentKey = currentKey.toLowerCase();
       if (!keys.contains(currentKey)) {
-        currentKey = defaultOptionLang;
+        currentKey = isPersonalMode ? 'zh-cn' : defaultOptionLang;
       }
       final isOptFixed = isOptionFixed(kCommConfKeyLang);
       return ComboBox(
@@ -995,12 +1108,14 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
             preventMouseKeyBuilder(
               block: locked,
               child: Column(children: [
-                permissions(context),
-                password(context),
-                _Card(title: '2FA', children: [tfa()]),
-                if (!isChangeIdDisabled())
-                  _Card(title: 'ID', children: [changeId()]),
-                more(context),
+                if (!isPersonalMode) permissions(context),
+                _PasswordCard(locked: locked),
+                if (!isPersonalMode) ...[
+                  _Card(title: '2FA', children: [tfa()]),
+                  if (!isChangeIdDisabled())
+                    _Card(title: 'ID', children: [changeId()]),
+                  more(context),
+                ],
               ]),
             ),
           ],
@@ -1166,7 +1281,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
       }
 
       return _Card(title: 'Permissions', children: [
-        ComboBox(
+        if (!isPersonalMode) ComboBox(
             keys: [
               defaultOptionAccessMode,
               'full',
@@ -1188,7 +1303,7 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
             _OptionCheckBox(
                 context, 'Enable keyboard/mouse', kOptionEnableKeyboard,
                 enabled: enabled, fakeValue: fakeValue),
-            if (isWindows)
+            if (isWindows && !isPersonalMode)
               _OptionCheckBox(
                   context, 'Enable remote printer', kOptionEnableRemotePrinter,
                   enabled: enabled, fakeValue: fakeValue),
@@ -1199,24 +1314,24 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
                 enabled: enabled, fakeValue: fakeValue),
             _OptionCheckBox(context, 'Enable audio', kOptionEnableAudio,
                 enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable camera', kOptionEnableCamera,
+            if (!isPersonalMode) _OptionCheckBox(context, 'Enable camera', kOptionEnableCamera,
                 enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(context, 'Enable terminal', kOptionEnableTerminal,
+            if (!isPersonalMode) _OptionCheckBox(context, 'Enable terminal', kOptionEnableTerminal,
                 enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
+            if (!isPersonalMode) _OptionCheckBox(
                 context, 'Enable TCP tunneling', kOptionEnableTunnel,
                 enabled: enabled, fakeValue: fakeValue),
             _OptionCheckBox(
                 context, 'Enable remote restart', kOptionEnableRemoteRestart,
                 enabled: enabled, fakeValue: fakeValue),
-            _OptionCheckBox(
+            if (!isPersonalMode) _OptionCheckBox(
                 context, 'Enable recording session', kOptionEnableRecordSession,
                 enabled: enabled, fakeValue: fakeValue),
-            if (isWindows)
+            if (isWindows && !isPersonalMode)
               _OptionCheckBox(context, 'Enable blocking user input',
                   kOptionEnableBlockInput,
                   enabled: enabled, fakeValue: fakeValue),
-            if (bind.mainSupportedPrivacyModeImpls() != '[]')
+            if (!isPersonalMode && bind.mainSupportedPrivacyModeImpls() != '[]')
               _OptionCheckBox(
                   context, 'Enable privacy mode', kOptionEnablePrivacyMode,
                   enabled: enabled, fakeValue: fakeValue),
@@ -1231,172 +1346,15 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
     return tmpWrapper();
   }
 
-  Widget password(BuildContext context) {
-    return ChangeNotifierProvider.value(
-        value: gFFI.serverModel,
-        child: Consumer<ServerModel>(builder: ((context, model, child) {
-          List<String> passwordKeys = [
-            kUseTemporaryPassword,
-            kUsePermanentPassword,
-            kUseBothPasswords,
-          ];
-          List<String> passwordValues = [
-            translate('Use one-time password'),
-            translate('Use permanent password'),
-            translate('Use both passwords'),
-          ];
-          bool tmpEnabled = model.verificationMethod != kUsePermanentPassword;
-          bool permEnabled = model.verificationMethod != kUseTemporaryPassword;
-          String currentValue =
-              passwordValues[passwordKeys.indexOf(model.verificationMethod)];
-          List<Widget> radios = passwordValues
-              .map((value) => _Radio<String>(
-                    context,
-                    value: value,
-                    groupValue: currentValue,
-                    label: value,
-                    onChanged: locked
-                        ? null
-                        : ((value) async {
-                            callback() async {
-                              await model.setVerificationMethod(
-                                  passwordKeys[passwordValues.indexOf(value)]);
-                              await model.updatePasswordModel();
-                            }
-
-                            if (value ==
-                                    passwordValues[passwordKeys
-                                        .indexOf(kUsePermanentPassword)] &&
-                                (await bind.mainGetCommon(
-                                        key: "permanent-password-set")) !=
-                                    "true") {
-                              if (isChangePermanentPasswordDisabled()) {
-                                await callback();
-                                return;
-                              }
-                              setPasswordDialog(notEmptyCallback: callback);
-                            } else {
-                              await callback();
-                            }
-                          }),
-                  ))
-              .toList();
-
-          var onChanged = tmpEnabled && !locked
-              ? (value) {
-                  if (value != null) {
-                    () async {
-                      await model.setTemporaryPasswordLength(value.toString());
-                      await model.updatePasswordModel();
-                    }();
-                  }
-                }
-              : null;
-          List<Widget> lengthRadios = ['6', '8', '10']
-              .map((value) => GestureDetector(
-                    child: Row(
-                      children: [
-                        Radio(
-                            value: value,
-                            groupValue: model.temporaryPasswordLength,
-                            onChanged: onChanged),
-                        Text(
-                          value,
-                          style: TextStyle(
-                              color: disabledTextColor(
-                                  context, onChanged != null)),
-                        ),
-                      ],
-                    ).paddingOnly(right: 10),
-                    onTap: () => onChanged?.call(value),
-                  ))
-              .toList();
-
-          final isOptFixedNumOTP =
-              isOptionFixed(kOptionAllowNumericOneTimePassword);
-          final isNumOPTChangable = !isOptFixedNumOTP && tmpEnabled && !locked;
-          final numericOneTimePassword = GestureDetector(
-            child: InkWell(
-                child: Row(
-              children: [
-                Checkbox(
-                        value: model.allowNumericOneTimePassword,
-                        onChanged: isNumOPTChangable
-                            ? (bool? v) {
-                                model.switchAllowNumericOneTimePassword();
-                              }
-                            : null)
-                    .marginOnly(right: 5),
-                Expanded(
-                    child: Text(
-                  translate('Numeric one-time password'),
-                  style: TextStyle(
-                      color: disabledTextColor(context, isNumOPTChangable)),
-                ))
-              ],
-            )),
-            onTap: isNumOPTChangable
-                ? () => model.switchAllowNumericOneTimePassword()
-                : null,
-          ).marginOnly(left: _kContentHSubMargin - 5);
-
-          final modeKeys = <String>[
-            'password',
-            'click',
-            defaultOptionApproveMode
-          ];
-          final modeValues = [
-            translate('Accept sessions via password'),
-            translate('Accept sessions via click'),
-            translate('Accept sessions via both'),
-          ];
-          var modeInitialKey = model.approveMode;
-          if (!modeKeys.contains(modeInitialKey)) {
-            modeInitialKey = defaultOptionApproveMode;
-          }
-          final usePassword = model.approveMode != 'click';
-
-          final isApproveModeFixed = isOptionFixed(kOptionApproveMode);
-          return _Card(title: 'Password', children: [
-            ComboBox(
-              enabled: !locked && !isApproveModeFixed,
-              keys: modeKeys,
-              values: modeValues,
-              initialKey: modeInitialKey,
-              onChanged: (key) => model.setApproveMode(key),
-            ).marginOnly(left: _kContentHMargin),
-            if (usePassword) radios[0],
-            if (usePassword)
-              _SubLabeledWidget(
-                  context,
-                  'One-time password length',
-                  Row(
-                    children: [
-                      ...lengthRadios,
-                    ],
-                  ),
-                  enabled: tmpEnabled && !locked),
-            if (usePassword) numericOneTimePassword,
-            if (usePassword) radios[1],
-            if (usePassword && !isChangePermanentPasswordDisabled())
-              _SubButton('Set permanent password', setPasswordDialog,
-                  permEnabled && !locked),
-            // if (usePassword)
-            //   hide_cm(!locked).marginOnly(left: _kContentHSubMargin - 6),
-            if (usePassword) radios[2],
-          ]);
-        })));
-  }
-
   Widget more(BuildContext context) {
     bool enabled = !locked;
     return _Card(title: 'Security', children: [
-      shareRdp(context, enabled),
+      if (!isPersonalMode) shareRdp(context, enabled),
       _OptionCheckBox(context, 'Deny LAN discovery', 'enable-lan-discovery',
           reverse: true, enabled: enabled),
       ...directIp(context),
-      whitelist(),
-      idWhitelist(),
+      if (!isPersonalMode || whitelistNotEmpty()) whitelist(),
+      if (!isPersonalMode || idWhitelistNotEmpty()) idWhitelist(),
       ...autoDisconnect(context),
       _OptionCheckBox(context, 'keep-awake-during-incoming-sessions-label',
           kOptionKeepAwakeDuringIncomingSessions,
@@ -1735,6 +1693,170 @@ class _SafetyState extends State<_Safety> with AutomaticKeepAliveClientMixin {
   }
 }
 
+class _PasswordCard extends StatelessWidget {
+  final bool locked;
+
+  const _PasswordCard({required this.locked});
+
+  @override
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider.value(
+        value: gFFI.serverModel,
+        child: Consumer<ServerModel>(builder: ((context, model, child) {
+          List<String> passwordKeys = [
+            kUseTemporaryPassword,
+            kUsePermanentPassword,
+            kUseBothPasswords,
+          ];
+          List<String> passwordValues = [
+            translate('Use one-time password'),
+            translate('Use permanent password'),
+            translate('Use both passwords'),
+          ];
+          bool tmpEnabled = model.verificationMethod != kUsePermanentPassword;
+          bool permEnabled = model.verificationMethod != kUseTemporaryPassword;
+          String currentValue =
+              passwordValues[passwordKeys.indexOf(model.verificationMethod)];
+          List<Widget> radios = passwordValues
+              .map((value) => _Radio<String>(
+                    context,
+                    value: value,
+                    groupValue: currentValue,
+                    label: value,
+                    onChanged: locked
+                        ? null
+                        : ((value) async {
+                            callback() async {
+                              await model.setVerificationMethod(
+                                  passwordKeys[passwordValues.indexOf(value)]);
+                              await model.updatePasswordModel();
+                            }
+
+                            if (value ==
+                                    passwordValues[passwordKeys
+                                        .indexOf(kUsePermanentPassword)] &&
+                                (await bind.mainGetCommon(
+                                        key: "permanent-password-set")) !=
+                                    "true") {
+                              if (isChangePermanentPasswordDisabled()) {
+                                await callback();
+                                return;
+                              }
+                              setPasswordDialog(notEmptyCallback: callback);
+                            } else {
+                              await callback();
+                            }
+                          }),
+                  ))
+              .toList();
+
+          var onChanged = tmpEnabled && !locked
+              ? (value) {
+                  if (value != null) {
+                    () async {
+                      await model.setTemporaryPasswordLength(value.toString());
+                      await model.updatePasswordModel();
+                    }();
+                  }
+                }
+              : null;
+          List<Widget> lengthRadios = ['6', '8', '10']
+              .map((value) => GestureDetector(
+                    child: Row(
+                      children: [
+                        Radio(
+                            value: value,
+                            groupValue: model.temporaryPasswordLength,
+                            onChanged: onChanged),
+                        Text(
+                          value,
+                          style: TextStyle(
+                              color: disabledTextColor(
+                                  context, onChanged != null)),
+                        ),
+                      ],
+                    ).paddingOnly(right: 10),
+                    onTap: () => onChanged?.call(value),
+                  ))
+              .toList();
+
+          final isOptFixedNumOTP =
+              isOptionFixed(kOptionAllowNumericOneTimePassword);
+          final isNumOPTChangable = !isOptFixedNumOTP && tmpEnabled && !locked;
+          final numericOneTimePassword = GestureDetector(
+            child: InkWell(
+                child: Row(
+              children: [
+                Checkbox(
+                        value: model.allowNumericOneTimePassword,
+                        onChanged: isNumOPTChangable
+                            ? (bool? v) {
+                                model.switchAllowNumericOneTimePassword();
+                              }
+                            : null)
+                    .marginOnly(right: 5),
+                Expanded(
+                    child: Text(
+                  translate('Numeric one-time password'),
+                  style: TextStyle(
+                      color: disabledTextColor(context, isNumOPTChangable)),
+                ))
+              ],
+            )),
+            onTap: isNumOPTChangable
+                ? () => model.switchAllowNumericOneTimePassword()
+                : null,
+          ).marginOnly(left: _kContentHSubMargin - 5);
+
+          final modeKeys = <String>[
+            'password',
+            'click',
+            defaultOptionApproveMode
+          ];
+          final modeValues = [
+            translate('Accept sessions via password'),
+            translate('Accept sessions via click'),
+            translate('Accept sessions via both'),
+          ];
+          var modeInitialKey = model.approveMode;
+          if (!modeKeys.contains(modeInitialKey)) {
+            modeInitialKey = defaultOptionApproveMode;
+          }
+          final usePassword = model.approveMode != 'click';
+
+          final isApproveModeFixed = isOptionFixed(kOptionApproveMode);
+          return _Card(title: 'Password', children: [
+            ComboBox(
+              enabled: !locked && !isApproveModeFixed,
+              keys: modeKeys,
+              values: modeValues,
+              initialKey: modeInitialKey,
+              onChanged: (key) => model.setApproveMode(key),
+            ).marginOnly(left: _kContentHMargin),
+            if (usePassword) radios[0],
+            if (usePassword)
+              _SubLabeledWidget(
+                  context,
+                  'One-time password length',
+                  Row(
+                    children: [
+                      ...lengthRadios,
+                    ],
+                  ),
+                  enabled: tmpEnabled && !locked),
+            if (usePassword) numericOneTimePassword,
+            if (usePassword) radios[1],
+            if (usePassword && !isChangePermanentPasswordDisabled())
+              _SubButton('Set permanent password', setPasswordDialog,
+                  permEnabled && !locked),
+            // if (usePassword)
+            //   hide_cm(!locked).marginOnly(left: _kContentHSubMargin - 6),
+            if (usePassword) radios[2],
+          ]);
+        })));
+  }
+}
+
 class _Network extends StatefulWidget {
   const _Network({Key? key}) : super(key: key);
 
@@ -1759,14 +1881,26 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
       }),
       preventMouseKeyBuilder(
         block: locked,
-        child: Column(children: [
-          network(context),
-        ]),
+        child: _NetworkCard(locked: locked),
       ),
     ]).marginOnly(bottom: _kListViewBottomMargin);
   }
+}
 
-  Widget network(BuildContext context) {
+class _NetworkCard extends StatefulWidget {
+  final bool locked;
+
+  const _NetworkCard({required this.locked});
+
+  @override
+  State<_NetworkCard> createState() => _NetworkCardState();
+}
+
+class _NetworkCardState extends State<_NetworkCard> {
+  bool get locked => widget.locked;
+
+  @override
+  Widget build(BuildContext context) {
     final hideServer =
         bind.mainGetBuildinOption(key: kOptionHideServerSetting) == 'Y';
     final hideProxy =
@@ -1934,8 +2068,23 @@ class _NetworkState extends State<_Network> with AutomaticKeepAliveClientMixin {
   }
 }
 
+enum _DisplaySection { standalone, common, advanced }
+
+List<Widget> _groupedOptionCards(Iterable<(String, Widget)> rows) {
+  final groups = <String, List<Widget>>{};
+  for (final (title, child) in rows) {
+    (groups[title] ??= []).add(child);
+  }
+  return [
+    for (final group in groups.entries)
+      _Card(title: group.key, children: group.value),
+  ];
+}
+
 class _Display extends StatefulWidget {
-  const _Display({Key? key}) : super(key: key);
+  const _Display({this.section = _DisplaySection.standalone});
+
+  final _DisplaySection section;
 
   @override
   State<_Display> createState() => _DisplayState();
@@ -1944,6 +2093,47 @@ class _Display extends StatefulWidget {
 class _DisplayState extends State<_Display> {
   @override
   Widget build(BuildContext context) {
+    if (widget.section == _DisplaySection.common) {
+      return Column(children: [
+        imageQuality(context),
+        viewStyle(context),
+      ]);
+    }
+    if (widget.section == _DisplaySection.advanced) {
+      return Column(children: [
+        scrollStyle(context),
+        codec(context),
+        if (isDesktop) trackpadSpeed(context),
+        ..._groupedOptionCards(otherDefaultSettings().map((option) {
+          final (label, key) = option;
+          final title = switch (key) {
+            kKeyShowMonitorsToolbar ||
+            kOptionCollapseToolbar ||
+            kOptionShowQualityMonitor =>
+              '远控工具栏',
+            kKeyShowDisplaysAsIndividualWindows ||
+            kKeyUseAllMyDisplaysForTheRemoteSession ||
+            kOptionI444 =>
+              '会话显示与多屏',
+            kOptionViewOnly ||
+            kOptionShowRemoteCursor ||
+            kOptionFollowRemoteCursor ||
+            kOptionFollowRemoteWindow ||
+            kOptionZoomCursor ||
+            kKeyReverseMouseWheel ||
+            kOptionSwapLeftRightMouse =>
+              '键盘、鼠标与窗口跟随',
+            kOptionDisableAudio => '会话音频',
+            kOptionEnableFileCopyPaste ||
+            kOptionDisableClipboard ||
+            kOptionAllowTerminalClipboardWrite =>
+              '会话剪贴板与文件',
+            _ => '会话默认选项',
+          };
+          return (title, otherRow(label, key));
+        })),
+      ]);
+    }
     final scrollController = ScrollController();
     return ListView(controller: scrollController, children: [
       viewStyle(context),
@@ -1951,7 +2141,7 @@ class _DisplayState extends State<_Display> {
       imageQuality(context),
       codec(context),
       if (isDesktop) trackpadSpeed(context),
-      if (!isWeb) privacyModeImpl(context),
+      if (!isWeb && !isPersonalMode) privacyModeImpl(context),
       other(context),
     ]).marginOnly(bottom: _kListViewBottomMargin);
   }
@@ -2560,7 +2750,7 @@ class _AboutState extends State<_About> {
                     translate('Privacy Statement'),
                     style: linkStyle,
                   ).marginSymmetric(vertical: 4.0)),
-              InkWell(
+              if (!isPersonalMode) InkWell(
                   onTap: () {
                     launchUrlString('https://rustdesk.com');
                   },

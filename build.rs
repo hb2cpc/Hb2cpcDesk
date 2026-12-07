@@ -4,6 +4,22 @@ fn build_windows() {
     let file2 = "src/platform/windows_delete_test_cert.cc";
     cc::Build::new().file(file).file(file2).compile("windows");
     println!("cargo:rustc-link-lib=WtsApi32");
+    #[cfg(feature = "personal-lite")]
+    if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
+        // WinPE images need not include desktop graphics, device installation or printing.
+        println!("cargo:rustc-link-arg-bin=rustdesk=delayimp.lib");
+        for dll in [
+            "D3D11.dll",
+            "DXGI.dll",
+            "SAS.dll",
+            "newdev.dll",
+            "winspool.drv",
+            "dwmapi.dll",
+            "pdh.dll",
+        ] {
+            println!("cargo:rustc-link-arg-bin=rustdesk=/DELAYLOAD:{dll}");
+        }
+    }
     println!("cargo:rerun-if-changed={}", file);
     println!("cargo:rerun-if-changed={}", file2);
 }
@@ -27,7 +43,14 @@ fn build_manifest() {
     use std::io::Write;
     if std::env::var("PROFILE").unwrap() == "release" {
         let mut res = winres::WindowsResource::new();
-        res.set_icon("res/icon.ico")
+        #[cfg(feature = "personal-lite")]
+        res.set("FileDescription", "hb2cpc-远程控制")
+            .set("ProductName", "hb2cpc-远程控制");
+        res.set_icon(if cfg!(feature = "personal-lite") {
+            "res/personal/icon.ico"
+        } else {
+            "res/icon.ico"
+        })
             .set_language(winapi::um::winnt::MAKELANGID(
                 winapi::um::winnt::LANG_ENGLISH,
                 winapi::um::winnt::SUBLANG_ENGLISH_US,

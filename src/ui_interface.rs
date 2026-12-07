@@ -421,6 +421,11 @@ pub fn set_options(m: HashMap<String, String>) {
 
 #[inline]
 pub fn set_option(key: String, value: String) {
+    #[cfg(feature = "personal")]
+    if key == keys::OPTION_STOP_SERVICE && value == "Y" {
+        log::trace!("Ignoring manual service stop in personal mode");
+        return;
+    }
     if &key == "stop-service" {
         #[cfg(target_os = "macos")]
         {
@@ -1259,6 +1264,38 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool) {
             } else {
                 return;
             }
+        }
+    }
+    match crate::run_me(args) {
+        Ok(child) => {
+            lock.1.insert(key, child);
+        }
+        Err(err) => {
+            log::error!("Failed to spawn remote: {}", err);
+        }
+    }
+}
+
+// Same as `new_remote`, but hands a preset password to the session so it logs in without
+// asking; the remote window takes it as the argument after the ID.
+#[cfg(feature = "personal")]
+pub fn new_remote_with_password(
+    id: String,
+    remote_type: String,
+    force_relay: bool,
+    password: String,
+) {
+    let mut lock = CHILDREN.lock().unwrap();
+    let mut args = vec![format!("--{}", remote_type), id.clone(), password];
+    if force_relay {
+        args.push("--relay".to_string());
+    }
+    let key = (id, remote_type);
+    if let Some(c) = lock.1.get_mut(&key) {
+        if let Ok(Some(_)) = c.try_wait() {
+            lock.1.remove(&key);
+        } else {
+            return;
         }
     }
     match crate::run_me(args) {

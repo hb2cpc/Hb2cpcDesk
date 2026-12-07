@@ -83,7 +83,8 @@ function adaptDisplay() {
             var scale_y = bh.toFloat() / h;
             var scale = scale_x < scale_y ? scale_x : scale_y;
             if ((scale > 1 && style == "stretch") ||
-                (scale < 1 && style == "shrink")) {
+                (scale < 1 && style == "shrink") ||
+                style == "adaptive") {
                 display_scale = scale;
                 w = w * scale;
                 h = h * scale;
@@ -524,10 +525,37 @@ function self.ready() {
         }
     } else {
         centerize(w, h);
+        restorePersonalRemoteSize();
     }
     if (!is_port_forward) connecting();
     if (is_file_transfer) initializeFileTransfer();
     if (is_port_forward) initializePortForward();
+}
+
+// The personal build reopens every remote window at the size the last one closed with,
+// whichever peer it showed, instead of a per-peer size or the remote screen's size.
+var personal_size_restored = false;
+const PERSONAL_REMOTE_SIZE = "personal-remote-size";
+
+function restorePersonalRemoteSize() {
+    if (!self.attributes.hasClass("personal-window")) return;
+    var s = (handler.get_local_option(PERSONAL_REMOTE_SIZE) || "").split(",");
+    if (s.length != 5) return;
+    var r = [s[0].toInteger(), s[1].toInteger(), s[2].toInteger(), s[3].toInteger()];
+    if (!isReasonableSize(r) || r[2] <= 0 || r[3] <= 0) return;
+    personal_size_restored = true;
+    if (s[4] == "1") {
+        self.timer(1ms, function() { view.windowState = View.WINDOW_MAXIMIZED; });
+    } else {
+        view.move(r[0], r[1], r[2], r[3]);
+    }
+}
+
+function savePersonalRemoteSize(x, y, w, h) {
+    if (!self.attributes.hasClass("personal-window") || is_file_transfer || is_port_forward) return;
+    var state = view.windowState;
+    var max = state == View.WINDOW_MAXIMIZED || state == View.WINDOW_FULL_SCREEN;
+    handler.set_local_option(PERSONAL_REMOTE_SIZE, x + "," + y + "," + w + "," + h + "," + (max ? "1" : "0"));
 }
 
 var workarea_offset = 0;
@@ -535,6 +563,7 @@ var size_adapted;
 handler.adaptSize = function() {
     if (size_adapted) return;
     size_adapted = true;
+    if (personal_size_restored) return;
     var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
     var (fx, fy, fw, fh) = view.screenBox(#frame, #rectw);
     if (is_osx) workarea_offset = sy;
@@ -566,6 +595,7 @@ function self.closing() {
     var (x, y, w, h) = view.box(#rectw, #border, #screen);
     if (is_file_transfer) save_file_transfer_close_state();
     if (is_file_transfer || is_port_forward || size_adapted) handler.save_size(x, y, w, h);
+    if (personal_size_restored || size_adapted) savePersonalRemoteSize(x, y, w, h);
     if (recording) handler.record_screen(false, 0, display_width, display_height);
 }
 
