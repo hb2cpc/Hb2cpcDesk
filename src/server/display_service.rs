@@ -587,7 +587,6 @@ pub fn set_last_changed_resolution(display_name: &str, original: (i32, i32), cha
 }
 
 #[inline]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn restore_resolutions() {
     for (name, res) in CHANGED_RESOLUTIONS.read().unwrap().iter() {
         let (w, h) = res.original;
@@ -850,10 +849,6 @@ pub(super) fn update_sync_displays(all: &Vec<Display>) -> Vec<DisplayInfo> {
             #[allow(unused_assignments)]
             #[allow(unused_mut)]
             let mut scale = 1.0;
-            #[cfg(target_os = "macos")]
-            {
-                scale = d.scale();
-            }
             #[cfg(target_os = "linux")]
             {
                 if use_logical_scale {

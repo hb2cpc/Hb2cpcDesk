@@ -1,7 +1,5 @@
 use super::*;
-#[cfg(not(target_os = "android"))]
 use crate::clipboard::clipboard_listener::{self, ClipboardEvent};
-#[cfg(not(target_os = "android"))]
 pub use crate::clipboard::{ClipboardContext, ClipboardSide};
 pub use crate::clipboard::{CLIPBOARD_INTERVAL as INTERVAL, CLIPBOARD_NAME as NAME};
 #[cfg(windows)]
@@ -11,14 +9,8 @@ pub use crate::{
     clipboard::{check_clipboard_files, FILE_CLIPBOARD_NAME as FILE_NAME},
     clipboard_file::unix_file_clip,
 };
-#[cfg(target_os = "android")]
-use base::config::keys;
 #[cfg(all(feature = "unix-file-copy-paste", target_os = "linux"))]
 use clipboard::platform::unix::fuse::{init_fuse_context, uninit_fuse_context};
-#[cfg(target_os = "android")]
-use hbb_common::config::option2bool;
-#[cfg(target_os = "android")]
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::{
     io,
     sync::mpsc::{channel, RecvTimeoutError},
@@ -27,10 +19,6 @@ use std::{
 #[cfg(windows)]
 use tokio::runtime::Runtime;
 
-#[cfg(target_os = "android")]
-static CLIPBOARD_SERVICE_OK: AtomicBool = AtomicBool::new(false);
-
-#[cfg(not(target_os = "android"))]
 struct Handler {
     ctx: Option<ClipboardContext>,
     #[cfg(target_os = "windows")]
@@ -39,18 +27,12 @@ struct Handler {
     rt: Option<Runtime>,
 }
 
-#[cfg(target_os = "android")]
-pub fn is_clipboard_service_ok() -> bool {
-    CLIPBOARD_SERVICE_OK.load(Ordering::SeqCst)
-}
-
 pub fn new(name: String) -> GenericService {
     let svc = EmptyExtraFieldService::new(name, false);
     GenericService::run(&svc.clone(), run);
     svc.sp
 }
 
-#[cfg(not(target_os = "android"))]
 fn run(sp: EmptyExtraFieldService) -> ResultType<()> {
     #[cfg(all(feature = "unix-file-copy-paste", target_os = "linux"))]
     let _fuse_call_on_ret = {
@@ -168,16 +150,11 @@ fn should_skip_wayland_clipboard_sync(msg: &Message) -> bool {
     }
 }
 
-#[cfg(not(target_os = "android"))]
 impl Handler {
     #[cfg(feature = "unix-file-copy-paste")]
     fn check_clipboard_file(&mut self) {
         if let Some(urls) = check_clipboard_files(&mut self.ctx, ClipboardSide::Host, false) {
             if !urls.is_empty() {
-                #[cfg(target_os = "macos")]
-                if crate::clipboard::is_file_url_set_by_rustdesk(&urls) {
-                    return;
-                }
                 match clipboard::platform::unix::serv_files::sync_files(&urls) {
                     Ok(()) => {
                         // Use `send_data()` here to reuse `handle_file_clip()` in `connection.rs`.
@@ -329,19 +306,6 @@ impl Handler {
         // unreachable!
         bail!("failed to get clipboard data from cm");
     }
-}
-
-#[cfg(target_os = "android")]
-fn run(sp: EmptyExtraFieldService) -> ResultType<()> {
-    CLIPBOARD_SERVICE_OK.store(sp.ok(), Ordering::SeqCst);
-    while sp.ok() {
-        if let Some(msg) = crate::clipboard::get_clipboards_msg(false) {
-            sp.send(msg);
-        }
-        std::thread::sleep(Duration::from_millis(INTERVAL));
-    }
-    CLIPBOARD_SERVICE_OK.store(false, Ordering::SeqCst);
-    Ok(())
 }
 
 #[cfg(test)]

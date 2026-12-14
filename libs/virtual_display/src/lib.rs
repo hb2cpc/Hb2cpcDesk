@@ -102,11 +102,6 @@ fn get_lib_name() -> String {
     format!("lib{}.so", LIB_NAME_VIRTUAL_DISPLAY)
 }
 
-#[cfg(target_os = "macos")]
-fn get_lib_name() -> String {
-    format!("lib{}.dylib", LIB_NAME_VIRTUAL_DISPLAY)
-}
-
 #[cfg(windows)]
 pub fn get_driver_install_path() -> Option<&'static str> {
     Some(LIB_WRAPPER.lock().unwrap().get_driver_install_path?())

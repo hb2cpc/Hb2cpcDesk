@@ -10,28 +10,18 @@ rust-version = "1.75"
 
 [lib]
 name = "librustdesk"
-crate-type = ["cdylib", "staticlib", "rlib"]
-
-[[bin]]
-name = "naming"
-path = "src/naming.rs"
-
-[[bin]]
-name = "service"
-path = "src/service.rs"
+crate-type = ["rlib"]
 
 [features]
 inline = []
 use_samplerate = ["samplerate", "libsamplerate-sys"]
 use_rubato = ["rubato"]
 use_dasp = ["dasp"]
-flutter = ["flutter_rust_bridge"]
 personal = []
 personal-lite = ["personal", "inline"]
 default = ["use_dasp"]
 hwcodec = ["scrap/hwcodec"]
 vram = ["scrap/vram"]
-mediacodec = ["scrap/mediacodec"]
 drm = ["scrap/drm"]
 # The display wake, as its OWN compile gate on top of `drm`. Everything else in the drm backend
 # READS (it captures a scanout); the wake WRITES, injecting one synthetic pointer event from the
@@ -47,7 +37,6 @@ unix-file-copy-paste = [
     "dep:once_cell",
     "clipboard/unix-file-copy-paste",
 ]
-screencapturekit = ["cpal/screencapturekit"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -77,7 +66,6 @@ num_cpus = "1.15"
 bytes = { version = "1.4", features = ["serde"] }
 default-net = "0.14"
 wol-rs = "1.0"
-flutter_rust_bridge = { version = "=1.80", features = ["uuid"], optional = true}
 errno = "0.3"
 rdev = { git = "https://github.com/rustdesk-org/rdev" }
 url = { version = "2.3", features = ["serde"] }
@@ -91,13 +79,6 @@ totp-rs = { version = "5.4", default-features = false, features = ["gen_secret",
 stunclient = "0.4"
 kcp-sys= { git = "https://github.com/rustdesk-org/kcp-sys", branch = "rustdesk-patches" }
 reqwest = { version = "0.12", features = ["blocking", "socks", "json", "native-tls", "rustls-tls", "rustls-tls-native-roots", "gzip", "zstd"], default-features=false }
-
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-# https://github.com/rustdesk/rustdesk/discussions/10197, not use cpal on linux
-cpal = { git = "https://github.com/rustdesk-org/cpal", branch = "osx-screencapturekit" }
-ringbuf = "0.3"
-
-[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 mac_address = "1.1"
 sciter-rs = { git = "https://github.com/rustdesk-org/rust-sciter", branch = "dyn" }
 sys-locale = "0.3"
@@ -111,8 +92,20 @@ portable-pty = { git = "https://github.com/rustdesk-org/wezterm", branch = "rust
 
 system_shutdown = "4.0"
 qrcode-generator = "4.1"
+tray-icon = { git = "https://github.com/tauri-apps/tray-icon", version = "0.21.3" }
+tao = { git = "https://github.com/rustdesk-org/tao", branch = "dev" }
+image = "0.24"
+wallpaper = { git = "https://github.com/rustdesk-org/wallpaper.rs" }
+tiny-skia = "0.11"
+softbuffer = "0.4"
+fontdb = "0.23"
+bytemuck = "1.23"
+ttf-parser = "0.25"
 
 [target.'cfg(target_os = "windows")'.dependencies]
+# https://github.com/rustdesk/rustdesk/discussions/10197, not use cpal on linux
+cpal = { git = "https://github.com/rustdesk-org/cpal", branch = "osx-screencapturekit" }
+ringbuf = "0.3"
 winapi = { version = "0.3", features = [
     "commctrl",
     "winuser",
@@ -158,36 +151,6 @@ impersonate_system = { git = "https://github.com/rustdesk-org/impersonate-system
 shared_memory = "0.12"
 tauri-winrt-notification = "0.1"
 
-[target.'cfg(target_os = "macos")'.dependencies]
-objc = "0.2"
-cocoa = "0.24"
-dispatch = "0.2"
-core-foundation = "0.9"
-core-graphics = "0.22"
-include_dir = "0.7"
-fruitbasket = "0.10"
-objc_id = "0.1"
-# If we use piet "0.7" here, we must also update core-graphics to "0.24".
-piet = "0.6"
-piet-coregraphics = "0.6"
-foreign-types = "0.3"
-
-[target.'cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))'.dependencies]
-tray-icon = { git = "https://github.com/tauri-apps/tray-icon", version = "0.21.3" }
-tao = { git = "https://github.com/rustdesk-org/tao", branch = "dev" }
-image = "0.24"
-
-[target.'cfg(any(target_os = "macos", target_os = "linux"))'.dependencies]
-keepawake = { git = "https://github.com/rustdesk-org/keepawake-rs" }
-
-[target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
-wallpaper = { git = "https://github.com/rustdesk-org/wallpaper.rs" }
-tiny-skia = "0.11"
-softbuffer = "0.4"
-fontdb = "0.23"
-bytemuck = "1.23"
-ttf-parser = "0.25"
-
 [target.'cfg(target_os = "linux")'.dependencies]
 libxdo-sys = "0.11"
 psimple = { package = "libpulse-simple-binding", version = "2.27" }
@@ -206,14 +169,8 @@ gtk = "0.18"
 termios = "0.3"
 terminfo = "0.8"
 winit = "0.30"
-
-[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
+keepawake = { git = "https://github.com/rustdesk-org/keepawake-rs" }
 openssl = { version = "0.10", features = ["vendored"] }
-
-[target.'cfg(target_os = "android")'.dependencies]
-android_logger = "0.13"
-jni = "0.21"
-android-wakelock = { git = "https://github.com/rustdesk-org/android-wakelock" }
 
 [workspace]
 members = ["libs/scrap", "libs/hbb_common", "libs/base", "libs/enigo", "libs/clipboard", "libs/virtual_display", "libs/virtual_display/dylib", "libs/portable", "libs/remote_printer"]
@@ -276,12 +233,6 @@ os-version = "0.2"
 hound = "3.5"
 docopt = "1.1"
 tokio = { version = "1.44", features = ["test-util"] }
-
-[package.metadata.bundle]
-name = "RustDesk"
-identifier = "com.carriez.rustdesk"
-icon = ["res/32x32.png", "res/128x128.png", "res/128x128@2x.png"]
-osx_minimum_system_version = "10.14"
 
 #https://github.com/johnthagen/min-sized-rust
 [profile.release]

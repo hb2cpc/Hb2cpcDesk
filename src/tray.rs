@@ -22,7 +22,6 @@ pub(crate) fn personal_tray_ready() -> bool {
 
 pub fn start_tray() {
     if crate::ui_interface::get_builtin_option(keys::OPTION_HIDE_TRAY) == "Y" {
-        #[cfg(not(target_os = "macos"))]
         {
             return;
         }
@@ -52,15 +51,11 @@ fn make_tray() -> hbb_common::ResultType<()> {
     }
 
     let icon;
-    #[cfg(target_os = "macos")]
-    {
-        icon = include_bytes!("../res/mac-tray-dark-x2.png"); // use as template, so color is not important
-    }
-    #[cfg(not(any(target_os = "macos", feature = "personal-lite")))]
+    #[cfg(not(feature = "personal-lite"))]
     {
         icon = include_bytes!("../res/tray-icon.ico");
     }
-    #[cfg(all(not(target_os = "macos"), feature = "personal-lite"))]
+    #[cfg(feature = "personal-lite")]
     {
         icon = include_bytes!("../res/personal/icon.ico");
     }
@@ -141,12 +136,10 @@ fn make_tray() -> hbb_common::ResultType<()> {
         if cfg!(all(windows, feature = "personal-lite")) {
             return;
         }
-        if cfg!(not(feature = "flutter")) {
+        if true {
             crate::run_me::<&str>(vec![]).ok();
             return;
         }
-        #[cfg(target_os = "macos")]
-        crate::platform::macos::handle_application_should_open_untitled_file();
         #[cfg(target_os = "windows")]
         {
             // Do not use "start uni link" way, it may not work on some Windows, and pop out error
@@ -172,11 +165,6 @@ fn make_tray() -> hbb_common::ResultType<()> {
     });
     #[cfg(windows)]
     let mut last_click = std::time::Instant::now();
-    #[cfg(target_os = "macos")]
-    {
-        use tao::platform::macos::EventLoopExtMacOS;
-        event_loop.set_activation_policy(tao::platform::macos::ActivationPolicy::Accessory);
-    }
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::WaitUntil(
             std::time::Instant::now() + std::time::Duration::from_millis(100),
@@ -195,10 +183,6 @@ fn make_tray() -> hbb_common::ResultType<()> {
                 .with_menu(Box::new(tray_menu.clone()))
                 .with_tooltip(tooltip(0))
                 .with_icon(icon.clone());
-            #[cfg(target_os = "macos")]
-            {
-                builder = builder.with_icon_as_template(true);
-            }
             #[cfg(target_os = "windows")]
             {
                 // Required since tray-icon 0.17
@@ -219,15 +203,6 @@ fn make_tray() -> hbb_common::ResultType<()> {
                 }
             };
 
-            // We have to request a redraw here to have the icon actually show up.
-            // Tao only exposes a redraw method on the Window so we use core-foundation directly.
-            #[cfg(target_os = "macos")]
-            unsafe {
-                use core_foundation::runloop::{CFRunLoopGetMain, CFRunLoopWakeUp};
-
-                let rl = CFRunLoopGetMain();
-                CFRunLoopWakeUp(rl);
-            }
         }
 
         if let Ok(event) = menu_channel.try_recv() {
@@ -348,8 +323,6 @@ fn load_icon_from_asset() -> Option<image::DynamicImage> {
     else {
         return None;
     };
-    #[cfg(target_os = "macos")]
-    let path = path.join("../Frameworks/App.framework/Resources/flutter_assets/assets/icon.png");
     #[cfg(windows)]
     let path = path.join(r"data\flutter_assets\assets\icon.png");
     #[cfg(target_os = "linux")]

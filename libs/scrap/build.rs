@@ -38,15 +38,7 @@ fn link_vcpkg(mut path: PathBuf, name: &str) -> PathBuf {
     } else {
         target_arch = "arm".to_owned();
     }
-    let mut target = if target_os == "macos" {
-        if target_arch == "x64" {
-            "x64-osx".to_owned()
-        } else if target_arch == "arm64" {
-            "arm64-osx".to_owned()
-        } else {
-            format!("{}-{}", target_arch, target_os)
-        }
-    } else if target_os == "windows" {
+    let mut target = if target_os == "windows" {
         format!("{}-windows-static", target_arch)
     } else {
         format!("{}-{}", target_arch, target_os)
@@ -74,54 +66,6 @@ fn link_vcpkg(mut path: PathBuf, name: &str) -> PathBuf {
     include
 }
 
-/// Link homebrew package(for Mac M1).
-fn link_homebrew_m1(name: &str) -> PathBuf {
-    let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
-    let target_arch = std::env::var("CARGO_CFG_TARGET_ARCH").unwrap();
-    if target_os != "macos" || target_arch != "aarch64" {
-        panic!("Couldn't find VCPKG_ROOT, also can't fallback to homebrew because it's only for macos aarch64.");
-    }
-    let mut path = PathBuf::from("/opt/homebrew/Cellar");
-    path.push(name);
-    let entries = if let Ok(dir) = std::fs::read_dir(&path) {
-        dir
-    } else {
-        panic!("Could not find package in {}. Make sure your homebrew and package {} are all installed.", path.to_str().unwrap(),&name);
-    };
-    let mut directories = entries
-        .into_iter()
-        .filter(|x| x.is_ok())
-        .map(|x| x.unwrap().path())
-        .filter(|x| x.is_dir())
-        .collect::<Vec<_>>();
-    // Find the newest version.
-    directories.sort_unstable();
-    if directories.is_empty() {
-        panic!(
-            "There's no installed version of {} in /opt/homebrew/Cellar",
-            name
-        );
-    }
-    path.push(directories.pop().unwrap());
-    // Link the library.
-    println!(
-        "cargo:rustc-link-lib=static={}",
-        name.trim_start_matches("lib")
-    );
-    // Add the library path.
-    println!(
-        "cargo:rustc-link-search={}",
-        path.join("lib").to_str().unwrap()
-    );
-    // Add the include path.
-    let include = path.join("include");
-    println!("cargo:include={}", include.to_str().unwrap());
-    include
-}
-
-/// Find package. By default, it will try to find vcpkg first, then homebrew(currently only for Mac M1).
-/// If building for linux and feature "linux-pkg-config" is enabled, will try to use pkg-config
-/// unless check fails (e.g. NO_PKG_CONFIG_libyuv=1)
 fn find_package(name: &str) -> Vec<PathBuf> {
     let no_pkg_config_var_name = format!("NO_PKG_CONFIG_{name}");
     println!("cargo:rerun-if-env-changed={no_pkg_config_var_name}");
@@ -132,8 +76,7 @@ fn find_package(name: &str) -> Vec<PathBuf> {
     } else if let Ok(vcpkg_root) = std::env::var("VCPKG_ROOT") {
         vec![link_vcpkg(vcpkg_root.into(), name)]
     } else {
-        // Try using homebrew
-        vec![link_homebrew_m1(name)]
+        panic!("VCPKG_ROOT is not set");
     }
 }
 
@@ -228,7 +171,7 @@ fn ffmpeg() {
 
 fn main() {
     // in this crate, these are also valid configurations
-    println!("cargo:rustc-check-cfg=cfg(dxgi,quartz,x11)");
+    println!("cargo:rustc-check-cfg=cfg(dxgi,x11)");
 
     // there is problem with cfg(target_os) in build.rs, so use our workaround
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
@@ -252,18 +195,9 @@ fn main() {
     gen_vcpkg_package("libyuv", "yuv_ffi.h", "yuv_ffi.rs", ".*");
     // ffmpeg();
 
-    if target_os == "ios" {
-        // nothing
-    } else if target_os == "android" {
-        println!("cargo:rustc-cfg=android");
-    } else if cfg!(windows) {
-        // The first choice is Windows because DXGI is amazing.
+    if target_os == "windows" {
         println!("cargo:rustc-cfg=dxgi");
-    } else if cfg!(target_os = "macos") {
-        // Quartz is second because macOS is the (annoying) exception.
-        println!("cargo:rustc-cfg=quartz");
-    } else if cfg!(unix) {
-        // On UNIX we pray that X11 (with XCB) is available.
+    } else {
         println!("cargo:rustc-cfg=x11");
     }
 }

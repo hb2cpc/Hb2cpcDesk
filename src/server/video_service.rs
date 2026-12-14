@@ -690,13 +690,6 @@ fn run(vs: VideoService) -> ResultType<()> {
     };
     #[cfg(feature = "vram")]
     c.set_output_texture(encoder.input_texture());
-    #[cfg(target_os = "android")]
-    if vs.source.is_monitor() {
-        if let Err(e) = check_change_scale(encoder.is_hardware()) {
-            try_broadcast_display_changed(&sp, display_idx, &c, true).ok();
-            bail!(e);
-        }
-    }
     VIDEO_QOS.lock().unwrap().store_bitrate(encoder.bitrate());
     VIDEO_QOS
         .lock()
@@ -1190,44 +1183,6 @@ fn get_recorder(
     recorder
 }
 
-#[cfg(target_os = "android")]
-fn check_change_scale(hardware: bool) -> ResultType<()> {
-    use base::config::keys::OPTION_ENABLE_ANDROID_SOFTWARE_ENCODING_HALF_SCALE as SCALE_SOFT;
-
-    // isStart flag is set at the end of startCapture() in Android, wait it to be set.
-    let n = 60; // 3s
-    for i in 0..n {
-        if scrap::is_start() == Some(true) {
-            log::info!("start flag is set");
-            break;
-        }
-        log::info!("wait for start, {i}");
-        std::thread::sleep(Duration::from_millis(50));
-        if i == n - 1 {
-            log::error!("wait for start timeout");
-        }
-    }
-    let screen_size = scrap::screen_size();
-    let scale_soft = hbb_common::config::option2bool(SCALE_SOFT, &Config::get_option(SCALE_SOFT));
-    let half_scale = !hardware && scale_soft;
-    log::info!("hardware: {hardware}, scale_soft: {scale_soft}, screen_size: {screen_size:?}",);
-    scrap::android::call_main_service_set_by_name(
-        "half_scale",
-        Some(half_scale.to_string().as_str()),
-        None,
-    )
-    .ok();
-    let old_scale = screen_size.2;
-    let new_scale = scrap::screen_size().2;
-    log::info!("old_scale: {old_scale}, new_scale: {new_scale}");
-    if old_scale != new_scale {
-        log::info!("switch due to scale changed, {old_scale} -> {new_scale}");
-        // switch is not a must, but it is better to do so.
-        bail!("SWITCH");
-    }
-    Ok(())
-}
-
 fn check_privacy_mode_changed(
     sp: &GenericService,
     display_idx: usize,
@@ -1313,10 +1268,10 @@ fn handle_one_frame(
         Err(e) => {
             *encode_fail_counter += 1;
             // Encoding errors are not frequent except on Android
-            if !cfg!(target_os = "android") {
+            if !false {
                 log::error!("encode fail: {e:?}, times: {}", *encode_fail_counter,);
             }
-            let max_fail_times = if cfg!(target_os = "android") && encoder.is_hardware() {
+            let max_fail_times = if false && encoder.is_hardware() {
                 9
             } else {
                 3
@@ -1346,8 +1301,6 @@ fn handle_one_frame(
 
 #[inline]
 pub fn refresh() {
-    #[cfg(target_os = "android")]
-    Display::refresh_size();
 }
 
 #[cfg(windows)]
@@ -1428,7 +1381,6 @@ pub fn make_display_changed_msg(
             VideoSource::Monitor => display_service::capture_cursor_embedded(),
             VideoSource::Camera => false,
         },
-        #[cfg(not(target_os = "android"))]
         resolutions: Some(SupportedResolutions {
             resolutions: match source {
                 VideoSource::Monitor => {

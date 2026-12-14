@@ -1,8 +1,7 @@
 use super::CustomEvent;
 use crate::ipc::{new_listener, Connection, Data};
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 use hbb_common::tokio::sync::mpsc::unbounded_channel;
-#[cfg(any(target_os = "windows", target_os = "linux"))]
 use hbb_common::ResultType;
 use hbb_common::{
     allow_err, log,
@@ -12,7 +11,7 @@ use lazy_static::lazy_static;
 use std::sync::RwLock;
 use std::time::{Duration, Instant};
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 use tao::event_loop::EventLoopProxy;
 #[cfg(target_os = "linux")]
 use winit::event_loop::EventLoopProxy;
@@ -23,15 +22,12 @@ lazy_static! {
 }
 
 const RIPPLE_DURATION: Duration = Duration::from_millis(500);
-#[cfg(target_os = "macos")]
-type RippleFloat = f64;
-#[cfg(any(target_os = "windows", target_os = "linux"))]
 type RippleFloat = f32;
 
 #[cfg(target_os = "linux")]
 pub use super::linux::run;
 
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 pub fn run() {
     let (tx_exit, rx_exit) = unbounded_channel();
     std::thread::spawn(move || {
@@ -112,7 +108,6 @@ async fn handle_new_stream(mut conn: Connection) {
     });
 }
 
-#[cfg(any(target_os = "windows", target_os = "linux"))]
 pub(super) fn get_displays_rect() -> ResultType<(i32, i32, u32, u32)> {
     let displays = crate::server::display_service::try_get_displays()?;
     let mut min_x = i32::MAX;
@@ -157,13 +152,7 @@ impl Ripple {
 
     pub fn get_radius_alpha(&self) -> (RippleFloat, RippleFloat) {
         let elapsed = self.start_time.elapsed();
-        #[cfg(target_os = "macos")]
-        let progress = (elapsed.as_secs_f64() / RIPPLE_DURATION.as_secs_f64()).min(1.0);
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
         let progress = (elapsed.as_secs_f32() / RIPPLE_DURATION.as_secs_f32()).min(1.0);
-        #[cfg(target_os = "macos")]
-        let radius = 25.0 * progress;
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
         let radius = 45.0 * progress;
         let alpha = 1.0 - progress;
         (radius, alpha)

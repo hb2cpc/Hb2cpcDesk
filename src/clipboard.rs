@@ -1,4 +1,3 @@
-#[cfg(not(target_os = "android"))]
 use arboard::{ClipboardData, ClipboardFormat};
 #[cfg(target_os = "linux")]
 use arboard::{LinuxClipboardKind, SetExtLinux};
@@ -17,21 +16,12 @@ pub const CLIPBOARD_INTERVAL: u64 = 333;
 pub const OPTION_ALLOW_SYNC_CLIPBOARD_BETWEEN_SESSIONS: &str =
     "allow-sync-clipboard-between-sessions";
 
-#[cfg(all(feature = "flutter", not(any(target_os = "android", target_os = "ios"))))]
-pub fn is_sync_clipboard_between_sessions_enabled() -> bool {
-    hbb_common::config::option2bool(
-        OPTION_ALLOW_SYNC_CLIPBOARD_BETWEEN_SESSIONS,
-        &hbb_common::config::LocalConfig::get_option(OPTION_ALLOW_SYNC_CLIPBOARD_BETWEEN_SESSIONS),
-    )
-}
-
 // This format is used to store the flag in the clipboard.
 const RUSTDESK_CLIPBOARD_OWNER_FORMAT: &'static str = "dyn.com.rustdesk.owner";
 
 // Add special format for Excel XML Spreadsheet
 const CLIPBOARD_FORMAT_EXCEL_XML_SPREADSHEET: &'static str = "XML Spreadsheet";
 
-#[cfg(not(target_os = "android"))]
 lazy_static::lazy_static! {
     static ref ARBOARD_MTX: Arc<Mutex<()>> = Arc::new(Mutex::new(()));
     // For updating in server and getting content in cm.
@@ -41,12 +31,9 @@ lazy_static::lazy_static! {
     static ref CLIPBOARD_CTX: Arc<Mutex<Option<ClipboardContext>>> = Arc::new(Mutex::new(None));
 }
 
-#[cfg(not(target_os = "android"))]
 const CLIPBOARD_GET_MAX_RETRY: usize = 3;
-#[cfg(not(target_os = "android"))]
 const CLIPBOARD_GET_RETRY_INTERVAL_DUR: Duration = Duration::from_millis(33);
 
-#[cfg(not(target_os = "android"))]
 fn valid_rgba_dimensions(width: i32, height: i32, data_len: usize) -> Option<(usize, usize)> {
     let width = usize::try_from(width).ok()?;
     let height = usize::try_from(height).ok()?;
@@ -57,7 +44,6 @@ fn valid_rgba_dimensions(width: i32, height: i32, data_len: usize) -> Option<(us
     (data_len == expected_len).then_some((width, height))
 }
 
-#[cfg(not(target_os = "android"))]
 const SUPPORTED_FORMATS: &[ClipboardFormat] = &[
     ClipboardFormat::Text,
     ClipboardFormat::Html,
@@ -71,7 +57,6 @@ const SUPPORTED_FORMATS: &[ClipboardFormat] = &[
     ClipboardFormat::Special(RUSTDESK_CLIPBOARD_OWNER_FORMAT),
 ];
 
-#[cfg(not(target_os = "android"))]
 pub fn check_clipboard(
     ctx: &mut Option<ClipboardContext>,
     side: ClipboardSide,
@@ -91,7 +76,6 @@ pub fn peek_clipboard(
     Some(msg)
 }
 
-#[cfg(not(target_os = "android"))]
 fn read_clipboard_message(
     ctx: &mut Option<ClipboardContext>,
     side: ClipboardSide,
@@ -115,24 +99,6 @@ fn read_clipboard_message(
         }
     }
     None
-}
-
-#[cfg(all(feature = "unix-file-copy-paste", target_os = "macos"))]
-pub fn is_file_url_set_by_rustdesk(url: &Vec<String>) -> bool {
-    if url.len() != 1 {
-        return false;
-    }
-    url.iter()
-        .next()
-        .map(|s| {
-            for prefix in &["file:///tmp/.rustdesk_", "//tmp/.rustdesk_"] {
-                if s.starts_with(prefix) {
-                    return s[prefix.len()..].parse::<uuid::Uuid>().is_ok();
-                }
-            }
-            false
-        })
-        .unwrap_or(false)
 }
 
 #[cfg(feature = "unix-file-copy-paste")]
@@ -200,17 +166,6 @@ pub fn try_empty_clipboard_files_sync(_side: ClipboardSide, _conn_id: i32) -> Re
                 ctx.try_empty_clipboard_files(_side);
             }
         }
-        #[cfg(target_os = "macos")]
-        {
-            ctx.try_empty_clipboard_files(_side);
-            // No need to make sure the context is enabled.
-            clipboard::ContextSend::proc(|context| -> ResultType<()> {
-                if !context.empty_clipboard(_conn_id)? {
-                    bail!("Failed to empty clipboard files for conn_id {}", _conn_id);
-                }
-                Ok(())
-            })?;
-        }
     }
     Ok(())
 }
@@ -246,7 +201,6 @@ pub fn check_clipboard_cm() -> ResultType<MultiClipboards> {
     }
 }
 
-#[cfg(not(target_os = "android"))]
 fn update_clipboard_(multi_clipboards: Vec<Clipboard>, side: ClipboardSide) {
     let to_update_data = proto::from_multi_clipboards(multi_clipboards);
     if to_update_data.is_empty() {
@@ -255,7 +209,6 @@ fn update_clipboard_(multi_clipboards: Vec<Clipboard>, side: ClipboardSide) {
     do_update_clipboard_(to_update_data, side);
 }
 
-#[cfg(not(target_os = "android"))]
 fn do_update_clipboard_(mut to_update_data: Vec<ClipboardData>, side: ClipboardSide) {
     let mut ctx = CLIPBOARD_CTX.lock().unwrap();
     if ctx.is_none() {
@@ -279,7 +232,6 @@ fn do_update_clipboard_(mut to_update_data: Vec<ClipboardData>, side: ClipboardS
     }
 }
 
-#[cfg(not(target_os = "android"))]
 fn append_owner_marker(mut data: Vec<ClipboardData>, side: ClipboardSide) -> Vec<ClipboardData> {
     data.push(ClipboardData::Special((
         RUSTDESK_CLIPBOARD_OWNER_FORMAT.to_owned(),
@@ -302,19 +254,16 @@ pub fn set_text_clipboard_with_owner_sync(text: &str, side: ClipboardSide) -> Re
     clipboard_ctx.set_with_owner_marker_for_linux(&data)
 }
 
-#[cfg(not(target_os = "android"))]
 pub fn update_clipboard(multi_clipboards: Vec<Clipboard>, side: ClipboardSide) {
     std::thread::spawn(move || {
         update_clipboard_(multi_clipboards, side);
     });
 }
 
-#[cfg(not(target_os = "android"))]
 pub struct ClipboardContext {
     inner: arboard::Clipboard,
 }
 
-#[cfg(not(target_os = "android"))]
 #[allow(unreachable_code)]
 impl ClipboardContext {
     pub fn new() -> ResultType<ClipboardContext> {
@@ -471,21 +420,6 @@ impl ClipboardContext {
         Ok(())
     }
 
-    #[cfg(all(feature = "unix-file-copy-paste", target_os = "macos"))]
-    fn get_file_urls_set_by_rustdesk(
-        data: Vec<ClipboardData>,
-        _side: ClipboardSide,
-    ) -> Vec<String> {
-        for item in data.into_iter() {
-            if let ClipboardData::FileUrl(urls) = item {
-                if is_file_url_set_by_rustdesk(&urls) {
-                    return urls;
-                }
-            }
-        }
-        vec![]
-    }
-
     #[cfg(all(feature = "unix-file-copy-paste", target_os = "linux"))]
     fn get_file_urls_set_by_rustdesk(data: Vec<ClipboardData>, side: ClipboardSide) -> Vec<String> {
         let exclude_path =
@@ -518,8 +452,6 @@ impl ClipboardContext {
                 #[cfg(target_os = "linux")]
                 let is_kde_x11 = base::platform::linux::is_kde_session()
                     && crate::platform::linux::is_x11();
-                #[cfg(target_os = "macos")]
-                let is_kde_x11 = false;
                 let clear_holder_text = if is_kde_x11 {
                     "RustDesk placeholder to clear the file clipboard"
                 } else {
@@ -555,7 +487,6 @@ pub fn is_support_multi_clipboard(peer_version: &str, peer_platform: &str) -> bo
     true
 }
 
-#[cfg(not(target_os = "android"))]
 pub fn get_current_clipboard_msg(
     peer_version: &str,
     peer_platform: &str,
@@ -630,7 +561,6 @@ impl std::fmt::Display for ClipboardSide {
 
 pub use proto::get_msg_if_not_support_multi_clip;
 mod proto {
-    #[cfg(not(target_os = "android"))]
     use arboard::ClipboardData;
     use hbb_common::{
         compress::{compress as compress_func, decompress},
@@ -653,7 +583,6 @@ mod proto {
         }
     }
 
-    #[cfg(not(target_os = "android"))]
     fn image_to_proto(a: arboard::ImageData) -> Clipboard {
         match &a {
             arboard::ImageData::Rgba(rgba) => {
@@ -714,7 +643,6 @@ mod proto {
         }
     }
 
-    #[cfg(not(target_os = "android"))]
     fn clipboard_data_to_proto(data: ClipboardData) -> Option<Clipboard> {
         let d = match data {
             ClipboardData::Text(s) => plain_to_proto(s, ClipboardFormat::Text),
@@ -727,7 +655,6 @@ mod proto {
         Some(d)
     }
 
-    #[cfg(not(target_os = "android"))]
     pub fn create_multi_clipboards(vec_data: Vec<ClipboardData>) -> MultiClipboards {
         MultiClipboards {
             clipboards: vec_data
@@ -738,7 +665,6 @@ mod proto {
         }
     }
 
-    #[cfg(not(target_os = "android"))]
     fn from_clipboard(clipboard: Clipboard) -> Option<ClipboardData> {
         let data = if clipboard.compress {
             decompress(&clipboard.content)
@@ -771,7 +697,6 @@ mod proto {
         }
     }
 
-    #[cfg(not(target_os = "android"))]
     pub fn from_multi_clipboards(multi_clipboards: Vec<Clipboard>) -> Vec<ClipboardData> {
         multi_clipboards
             .into_iter()
@@ -800,7 +725,7 @@ mod proto {
             })
     }
 
-    #[cfg(all(test, not(target_os = "android")))]
+    #[cfg(test)]
     mod tests {
         use super::{from_clipboard, special_to_proto};
         use arboard::ClipboardData;
@@ -824,7 +749,7 @@ mod proto {
     }
 }
 
-#[cfg(all(test, not(target_os = "android")))]
+#[cfg(test)]
 mod rgba_tests {
     use super::valid_rgba_dimensions;
 
@@ -840,56 +765,9 @@ mod rgba_tests {
     }
 }
 
-#[cfg(target_os = "android")]
-pub fn handle_msg_clipboard(mut cb: Clipboard) {
-    use hbb_common::protobuf::Message;
-
-    if cb.compress {
-        cb.content = bytes::Bytes::from(hbb_common::compress::decompress(&cb.content));
-    }
-    let multi_clips = MultiClipboards {
-        clipboards: vec![cb],
-        ..Default::default()
-    };
-    if let Ok(bytes) = multi_clips.write_to_bytes() {
-        let _ = scrap::android::ffi::call_clipboard_manager_update_clipboard(&bytes);
-    }
-}
-
-#[cfg(target_os = "android")]
-pub fn handle_msg_multi_clipboards(mut mcb: MultiClipboards) {
-    use hbb_common::protobuf::Message;
-
-    for cb in mcb.clipboards.iter_mut() {
-        if cb.compress {
-            cb.content = bytes::Bytes::from(hbb_common::compress::decompress(&cb.content));
-        }
-    }
-    if let Ok(bytes) = mcb.write_to_bytes() {
-        let _ = scrap::android::ffi::call_clipboard_manager_update_clipboard(&bytes);
-    }
-}
-
-#[cfg(target_os = "android")]
-pub fn get_clipboards_msg(client: bool) -> Option<Message> {
-    let mut clipboards = scrap::android::ffi::get_clipboards(client)?;
-    let mut msg = Message::new();
-    for c in &mut clipboards.clipboards {
-        let compressed = hbb_common::compress::compress(&c.content);
-        let compress = compressed.len() < c.content.len();
-        if compress {
-            c.content = compressed.into();
-        }
-        c.compress = compress;
-    }
-    msg.set_multi_clipboards(clipboards);
-    Some(msg)
-}
-
 // We need this mod to notify multiple subscribers when the clipboard changes.
 // Because only one clipboard master(listener) can trigger the clipboard change event multiple listeners are created on Linux(x11).
 // https://github.com/rustdesk-org/clipboard-master/blob/4fb62e5b62fb6350d82b571ec7ba94b3cd466695/src/master/x11.rs#L226
-#[cfg(not(target_os = "android"))]
 pub mod clipboard_listener {
     use clipboard_master::{CallbackResult, ClipboardHandler, Master, Shutdown};
     #[cfg(target_os = "linux")]

@@ -1,4 +1,3 @@
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::clipboard::clipboard_listener::{self, ClipboardEvent};
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -38,8 +37,6 @@ use crate::{
 #[cfg(feature = "unix-file-copy-paste")]
 use crate::{clipboard::check_clipboard_files, clipboard_file::unix_file_clip};
 pub use file_trait::FileManager;
-#[cfg(not(feature = "flutter"))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use hbb_common::tokio::sync::mpsc::UnboundedSender;
 use hbb_common::{
     allow_err,
@@ -82,12 +79,8 @@ use scrap::{
     CodecFormat, ImageFormat, ImageRgb, ImageTexture,
 };
 
-#[cfg(not(target_os = "ios"))]
 use crate::clipboard::CLIPBOARD_INTERVAL;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::clipboard::{check_clipboard, ClipboardSide};
-#[cfg(not(feature = "flutter"))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::ui_session_interface::SessionPermissionConfig;
 
 pub use super::lang::*;
@@ -137,12 +130,6 @@ pub const SCRAP_X11_REF_URL: &str = "https://rustdesk.com/docs/en/manual/linux/#
 #[cfg(not(target_os = "linux"))]
 pub const AUDIO_BUFFER_MS: usize = 3000;
 
-#[cfg(feature = "flutter")]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub(crate) struct ClientClipboardContext;
-
-#[cfg(not(feature = "flutter"))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub(crate) struct ClientClipboardContext {
     pub cfg: SessionPermissionConfig,
     pub tx: UnboundedSender<Data>,
@@ -153,12 +140,7 @@ pub(crate) struct ClientClipboardContext {
 /// Client of the remote desktop.
 pub struct Client;
 
-#[cfg(not(target_os = "ios"))]
 struct ClipboardState {
-    #[cfg(feature = "flutter")]
-    is_text_required: bool,
-    #[cfg(all(feature = "flutter", feature = "unix-file-copy-paste"))]
-    is_file_required: bool,
     running: bool,
 }
 
@@ -167,25 +149,18 @@ lazy_static::lazy_static! {
     static ref AUDIO_HOST: Host = cpal::default_host();
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 lazy_static::lazy_static! {
     static ref ENIGO: Arc<Mutex<enigo::Enigo>> = Arc::new(Mutex::new(enigo::Enigo::new()));
 }
 
-#[cfg(not(target_os = "ios"))]
 lazy_static::lazy_static! {
     static ref CLIPBOARD_STATE: Arc<Mutex<ClipboardState>> = Arc::new(Mutex::new(ClipboardState::new()));
 }
 
 const PUBLIC_SERVER: &str = "public";
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn get_key_state(key: enigo::Key) -> bool {
     use enigo::KeyboardControllable;
-    #[cfg(target_os = "macos")]
-    if key == enigo::Key::NumLock {
-        return true;
-    }
     ENIGO.lock().unwrap().get_key_state(key)
 }
 
@@ -1871,28 +1846,7 @@ impl Client {
         Ok(conn)
     }
 
-    #[inline]
-    #[cfg(feature = "flutter")]
-    #[cfg(not(target_os = "ios"))]
-    pub fn set_is_text_clipboard_required(b: bool) {
-        CLIPBOARD_STATE.lock().unwrap().is_text_required = b;
-    }
-
-    #[inline]
-    #[cfg(all(feature = "flutter", feature = "unix-file-copy-paste"))]
-    pub fn set_is_file_clipboard_required(b: bool) {
-        CLIPBOARD_STATE.lock().unwrap().is_file_required = b;
-    }
-
-    #[cfg(not(target_os = "ios"))]
     fn try_stop_clipboard() {
-        // Disconnected Flutter sessions may keep UI handlers alive, so only connected sessions
-        // should block clipboard cleanup.
-        #[cfg(feature = "flutter")]
-        if crate::flutter::sessions::has_connected_sessions_running(ConnType::DEFAULT_CONN) {
-            return;
-        }
-        #[cfg(not(target_os = "android"))]
         clipboard_listener::unsubscribe(Self::CLIENT_CLIPBOARD_NAME);
         CLIPBOARD_STATE.lock().unwrap().running = false;
         #[cfg(all(feature = "unix-file-copy-paste", target_os = "linux"))]
@@ -1911,7 +1865,6 @@ impl Client {
     // After all sessions are end, the loop exists.
     //
     // If clipboard update is detected, the text will be sent to all sessions by `send_clipboard_msg`.
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     fn try_start_clipboard(
         _client_clip_ctx: Option<ClientClipboardContext>,
     ) -> Option<UnboundedReceiver<()>> {
@@ -1935,7 +1888,6 @@ impl Client {
         std::thread::spawn(move || {
             let mut handler = ClientClipboardHandler {
                 ctx: None,
-                #[cfg(not(feature = "flutter"))]
                 client_clip_ctx: _client_clip_ctx,
             };
 
@@ -1975,67 +1927,23 @@ impl Client {
         Some(rx_started)
     }
 
-    #[cfg(target_os = "android")]
-    fn try_start_clipboard(_p: Option<()>) -> Option<UnboundedReceiver<()>> {
-        let mut clipboard_lock = CLIPBOARD_STATE.lock().unwrap();
-        if clipboard_lock.running {
-            return None;
-        }
-        clipboard_lock.running = true;
-
-        log::info!("Start client clipboard loop");
-        std::thread::spawn(move || {
-            loop {
-                if !CLIPBOARD_STATE.lock().unwrap().running {
-                    break;
-                }
-                if !CLIPBOARD_STATE.lock().unwrap().is_text_required {
-                    std::thread::sleep(Duration::from_millis(CLIPBOARD_INTERVAL));
-                    continue;
-                }
-
-                if let Some(msg) = crate::clipboard::get_clipboards_msg(true) {
-                    crate::flutter::send_clipboard_msg(msg, false);
-                }
-
-                std::thread::sleep(Duration::from_millis(CLIPBOARD_INTERVAL));
-            }
-            log::info!("Stop client clipboard loop");
-            CLIPBOARD_STATE.lock().unwrap().running = false;
-        });
-
-        None
-    }
 }
 
-#[cfg(not(target_os = "ios"))]
 impl ClipboardState {
     fn new() -> Self {
         Self {
-            #[cfg(feature = "flutter")]
-            is_text_required: true,
-            #[cfg(all(feature = "flutter", feature = "unix-file-copy-paste"))]
-            is_file_required: true,
             running: false,
         }
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 struct ClientClipboardHandler {
     ctx: Option<crate::clipboard::ClipboardContext>,
-    #[cfg(not(feature = "flutter"))]
     client_clip_ctx: Option<ClientClipboardContext>,
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 impl ClientClipboardHandler {
     fn is_text_required(&self) -> bool {
-        #[cfg(feature = "flutter")]
-        {
-            CLIPBOARD_STATE.lock().unwrap().is_text_required
-        }
-        #[cfg(not(feature = "flutter"))]
         {
             self.client_clip_ctx
                 .as_ref()
@@ -2046,11 +1954,6 @@ impl ClientClipboardHandler {
 
     #[cfg(feature = "unix-file-copy-paste")]
     fn is_file_required(&self) -> bool {
-        #[cfg(feature = "flutter")]
-        {
-            CLIPBOARD_STATE.lock().unwrap().is_file_required
-        }
-        #[cfg(not(feature = "flutter"))]
         {
             self.client_clip_ctx
                 .as_ref()
@@ -2065,10 +1968,6 @@ impl ClientClipboardHandler {
             if self.is_file_required() {
                 if let Some(urls) = check_clipboard_files(&mut self.ctx, ClipboardSide::Client, false) {
                     if !urls.is_empty() {
-                        #[cfg(target_os = "macos")]
-                        if crate::clipboard::is_file_url_set_by_rustdesk(&urls) {
-                            return;
-                        }
                         match clipboard::platform::unix::serv_files::sync_files(&urls) {
                             Ok(()) => {
                                 let msg = crate::clipboard_file::clip_2_msg(
@@ -2093,13 +1992,6 @@ impl ClientClipboardHandler {
         }
     }
 
-    #[inline]
-    #[cfg(feature = "flutter")]
-    fn send_msg(&self, msg: Message, _is_file: bool) {
-        crate::flutter::send_clipboard_msg(msg, _is_file);
-    }
-
-    #[cfg(not(feature = "flutter"))]
     fn send_msg(&self, msg: Message, _is_file: bool) {
         if let Some(ctx) = &self.client_clip_ctx {
             #[cfg(feature = "unix-file-copy-paste")]
@@ -2414,7 +2306,6 @@ impl AudioHandler {
         log::info!("Remote input format: {:?}", format0);
         #[allow(unused_mut)]
         let mut config: StreamConfig = config.into();
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             // this makes ios and android audio output not work
             config.buffer_size = cpal::BufferSize::Fixed(64);
@@ -2676,12 +2567,7 @@ pub struct VideoHandler {
 }
 
 impl VideoHandler {
-    #[cfg(feature = "flutter")]
-    pub fn get_adapter_luid() -> Option<i64> {
-        crate::flutter::get_adapter_luid()
-    }
 
-    #[cfg(not(feature = "flutter"))]
     pub fn get_adapter_luid() -> Option<i64> {
         None
     }
@@ -2691,7 +2577,7 @@ impl VideoHandler {
         let luid = Self::get_adapter_luid();
         log::info!("new video handler for display #{_display}, format: {format:?}, luid: {luid:?}");
         let rgba_format =
-            if cfg!(feature = "flutter") && (cfg!(windows) || cfg!(target_os = "linux")) {
+            if false && (cfg!(windows) || cfg!(target_os = "linux")) {
                 ImageFormat::ABGR
             } else {
                 ImageFormat::ARGB
@@ -2768,8 +2654,6 @@ impl VideoHandler {
             "reset video handler for display #{}, format: {format:?}",
             self._display
         );
-        #[cfg(target_os = "macos")]
-        self.rgb.set_align(crate::get_dst_align_rgba());
         let luid = Self::get_adapter_luid();
         let format = format.unwrap_or(self.decoder.format());
         self.decoder = Decoder::new(format, luid);
@@ -2893,9 +2777,6 @@ pub struct LoginConfigHandler {
     pub direct: Option<bool>,
     pub received: bool,
     switch_uuid: Option<String>,
-    #[cfg(feature = "flutter")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    switch_back_allowed: bool,
     pub save_ab_password_to_recent: bool, // true: connected with ab password
     pub other_server: Option<(String, String, String)>,
     pub custom_fps: Arc<Mutex<Option<usize>>>,
@@ -3019,11 +2900,6 @@ impl LoginConfigHandler {
 
         self.direct = None;
         self.received = false;
-        #[cfg(feature = "flutter")]
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
-        {
-            self.switch_back_allowed = false;
-        }
         self.switch_uuid = switch_uuid;
         self.adapter_luid = adapter_luid;
         self.selected_windows_session_id = None;
@@ -3035,23 +2911,6 @@ impl LoginConfigHandler {
         let is_terminal_admin = conn_type == ConnType::TERMINAL
             && std::env::var("IS_TERMINAL_ADMIN").map_or(false, |v| v == "Y");
         self.is_terminal_admin = is_terminal_admin;
-    }
-
-    #[cfg(feature = "flutter")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub fn allow_switch_back_once(&mut self) {
-        self.switch_back_allowed = true;
-    }
-
-    #[cfg(feature = "flutter")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    pub fn consume_switch_back_permission(&mut self) -> bool {
-        if self.switch_back_allowed {
-            self.switch_back_allowed = false;
-            true
-        } else {
-            false
-        }
     }
 
     /// Check if the client should auto login.
@@ -3732,23 +3591,6 @@ impl LoginConfigHandler {
                 .options
                 .insert("force-always-relay".to_owned(), "Y".to_owned());
         }
-        #[cfg(feature = "flutter")]
-        {
-            // sync connected password to personal ab automatically if it is not shared password
-            if !config.password.is_empty()
-                && !self.password_source.is_shared_ab(&password, &hash)
-                && !self.password_source.is_personal_ab(&password)
-            {
-                let hash = base64::encode(config.password.clone(), base64::Variant::Original);
-                let evt: HashMap<&str, String> = HashMap::from([
-                    ("name", "sync_peer_hash_password_to_personal_ab".to_string()),
-                    ("id", self.id.clone()),
-                    ("hash", hash),
-                ]);
-                let evt = serde_json::ser::to_string(&evt).unwrap_or("".to_owned());
-                crate::flutter::push_global_event(crate::flutter::APP_TYPE_MAIN, evt);
-            }
-        }
         if config.keyboard_mode.is_empty() {
             if is_keyboard_mode_supported(
                 &KeyboardMode::Map,
@@ -3854,10 +3696,7 @@ impl LoginConfigHandler {
             })
             .collect::<Vec<_>>()
             .join(" ");
-        #[cfg(not(target_os = "android"))]
         let my_platform = hbb_common::whoami::platform().to_string();
-        #[cfg(target_os = "android")]
-        let my_platform = "Android".into();
         let hwid = if self.get_option("trust-this-device") == "Y" {
             crate::get_hwid()
         } else {
@@ -4224,7 +4063,6 @@ fn fps_calculate(
 fn get_hwcodec_config() {
     // for sciter and unilink
     #[cfg(feature = "hwcodec")]
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
         use std::sync::Once;
         static ONCE: Once = Once::new();
@@ -4289,30 +4127,6 @@ pub async fn handle_test_delay(t: TestDelay, peer: &mut Stream) {
     }
 }
 
-/// Whether is track pad scrolling.
-#[inline]
-#[cfg(all(target_os = "macos", not(feature = "flutter")))]
-fn check_scroll_on_mac(mask: i32, x: i32, y: i32) -> bool {
-    // flutter version we set mask type bit to 4 when track pad scrolling.
-    if mask & 7 == crate::input::MOUSE_TYPE_TRACKPAD {
-        return true;
-    }
-    if mask & 3 != crate::input::MOUSE_TYPE_WHEEL {
-        return false;
-    }
-    let btn = mask >> 3;
-    if y == -1 {
-        btn != 0xff88 && btn != -0x780000
-    } else if y == 1 {
-        btn != 0x78 && btn != 0x780000
-    } else if x != 0 {
-        // No mouse support horizontal scrolling.
-        true
-    } else {
-        false
-    }
-}
-
 /// Send mouse data.
 ///
 /// # Arguments
@@ -4357,13 +4171,6 @@ pub fn send_mouse(
     }
     if command {
         mouse_event.modifiers.push(ControlKey::Meta.into());
-    }
-    #[cfg(all(target_os = "macos", not(feature = "flutter")))]
-    if check_scroll_on_mac(mask, x, y) {
-        let factor = 3;
-        mouse_event.mask = crate::input::MOUSE_TYPE_TRACKPAD;
-        mouse_event.x *= factor;
-        mouse_event.y *= factor;
     }
     interface.swap_modifier_mouse(&mut mouse_event);
     msg_out.set_mouse_event(mouse_event);
@@ -4548,82 +4355,8 @@ pub fn handle_login_error(
     }
 }
 
-// "Switch sides" requires the incoming-only client to connect back to its
-// controlling peer; verify the local pending uuid before opening the connection.
-#[cfg(feature = "flutter")]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-async fn is_switch_sides_back(conn_type: ConnType, interface: &impl Interface) -> bool {
-    if conn_type != ConnType::DEFAULT_CONN {
-        return false;
-    }
-    let (id, uuid) = {
-        let lch = interface.get_lch();
-        let lc = lch.read().unwrap();
-        let Some(uuid) = lc.switch_uuid.as_deref() else {
-            return false;
-        };
-        let Ok(uuid) = Uuid::parse_str(uuid) else {
-            return false;
-        };
-        (lc.id.clone(), uuid)
-    };
-    if !request_local_switch_sides_uuid(
-        &id,
-        &uuid,
-        crate::ipc::SwitchSidesUuidAction::Check,
-    )
-    .await
-    {
-        return false;
-    }
-    let lch = interface.get_lch();
-    let lc = lch.read().unwrap();
-    let current_uuid = lc
-        .switch_uuid
-        .as_deref()
-        .and_then(|value| Uuid::parse_str(value).ok());
-    lc.id == id && current_uuid.as_ref() == Some(&uuid)
-}
-
-#[cfg(not(all(feature = "flutter", not(any(target_os = "android", target_os = "ios")))))]
 async fn is_switch_sides_back(_conn_type: ConnType, _interface: &impl Interface) -> bool {
     false
-}
-
-#[cfg(feature = "flutter")]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-async fn request_local_switch_sides_uuid(
-    id: &str,
-    uuid: &Uuid,
-    action: crate::ipc::SwitchSidesUuidAction,
-) -> bool {
-    let Ok(mut conn) = crate::ipc::connect(1000, "").await else {
-        return false;
-    };
-    let uuid = uuid.to_string();
-    if conn
-        .send(&crate::ipc::Data::SwitchSidesUuid(
-            uuid.clone(),
-            id.to_owned(),
-            action,
-            None,
-        ))
-        .await
-        .is_err()
-    {
-        return false;
-    }
-    match conn.next_timeout(1000).await {
-        Ok(Some(crate::ipc::Data::SwitchSidesUuid(
-            returned_uuid,
-            returned_id,
-            returned_action,
-            Some(true),
-        ))) => {
-            returned_uuid == uuid && returned_id == id && returned_action == action
-        }
-        _ => false,
-    }
 }
 
 /// Handle hash message sent by peer.
@@ -4645,44 +4378,6 @@ pub async fn handle_hash(
     lc.write().unwrap().hash = hash.clone();
     // Take care of password application order
 
-    // switch_uuid
-    #[cfg(feature = "flutter")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    {
-        let uuid = lc.write().unwrap().switch_uuid.take();
-        if let Some(uuid) = uuid {
-            if let Ok(uuid) = uuid::Uuid::from_str(&uuid) {
-                let id = lc.read().unwrap().id.clone();
-                if !request_local_switch_sides_uuid(
-                    &id,
-                    &uuid,
-                    crate::ipc::SwitchSidesUuidAction::Consume,
-                )
-                .await
-                {
-                    log::warn!("Ignored untrusted switch_uuid");
-                } else {
-                    lc.write().unwrap().allow_switch_back_once();
-                    send_switch_login_request(lc.clone(), peer, uuid).await;
-                    lc.write().unwrap().password_source = Default::default();
-                    return true;
-                }
-            }
-        }
-        // Incoming-only may connect out solely for a verified switch-back;
-        // never fall through to password login, including on repeated hashes.
-        if config::is_incoming_only() {
-            interface.msgbox("error", "Connection Error", "Incoming only mode", "");
-            let mut misc = Misc::new();
-            misc.set_close_reason(
-                "Connection not allowed in incoming-only mode".to_owned(),
-            );
-            let mut msg = Message::new();
-            msg.set_misc(misc);
-            allow_err!(peer.send(&msg).await);
-            return false;
-        }
-    }
     // last password
     let mut password = lc.read().unwrap().password.clone();
     // preset password
@@ -4967,7 +4662,7 @@ pub trait Interface: Send + Clone + 'static + Sized {
         }
 
         // relay-hint
-        if cfg!(feature = "flutter") && relay_hint {
+        if false && relay_hint {
             self.msgbox(relay_hint_type, title, &text, "");
         } else {
             self.msgbox("error", title, &text, "");
@@ -4982,7 +4677,6 @@ pub enum Data {
     RejectInsecureConnection,
     Login((String, String, String, bool)),
     Message(Message),
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     InitialClipboard(usize, Option<Message>),
     SendFiles((i32, JobType, String, String, i32, bool, bool)),
     RemoveDirAll((i32, String, bool, bool)),
@@ -4994,7 +4688,7 @@ pub enum Data {
     CancelJob(i32),
     RemovePortForward(i32),
     AddPortForward((i32, String, i32)),
-    #[cfg(all(target_os = "windows", not(feature = "flutter")))]
+    #[cfg(target_os = "windows")]
     ToggleClipboardFile,
     NewRDP,
     SetConfirmOverrideFile((i32, i32, bool, bool, bool)),

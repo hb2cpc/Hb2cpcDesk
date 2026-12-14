@@ -332,7 +332,7 @@ impl InvokeUiSession for SciterHandler {
         );
     }
 
-    #[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+    #[cfg(feature = "personal-lite")]
     fn connection_diagnostic(&self, event: crate::client::diagnostics::ConnectionDiagnostic) {
         use crate::client::diagnostics::ConnectionDiagnostic;
         match event {
@@ -808,7 +808,7 @@ impl sciter::EventHandler for SciterSession {
 
 impl SciterSession {
     fn save_connection_diagnostics(&self, _path: String, _report: String) -> bool {
-        #[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+        #[cfg(feature = "personal-lite")]
         {
             return match std::fs::write(_path, _report) {
                 Ok(()) => true,
@@ -1032,7 +1032,7 @@ impl SciterSession {
                 _ => {}
             }
         } else {
-            if cfg!(target_os = "macos") {
+            if false {
                 match code {
                     0x4C => key_event.set_control_key(ControlKey::NumpadEnter), // numpad enter
                     0x69 => key_event.set_control_key(ControlKey::Snapshot),

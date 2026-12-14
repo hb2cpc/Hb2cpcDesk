@@ -3,7 +3,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-#[cfg(any(target_os = "windows", target_os = "linux"))]
 use nokhwa::{
     pixel_format::RgbAFormat,
     query,
@@ -18,16 +17,12 @@ use crate::AdapterDevice;
 
 use crate::common::{bail, ResultType};
 use crate::{Frame, TraitCapturer};
-#[cfg(any(target_os = "windows", target_os = "linux"))]
 use crate::{PixelBuffer, Pixfmt};
 
 pub const PRIMARY_CAMERA_IDX: usize = 0;
 lazy_static::lazy_static! {
     static ref SYNC_CAMERA_DISPLAYS: Arc<Mutex<Vec<DisplayInfo>>> = Arc::new(Mutex::new(Vec::new()));
 }
-
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-const CAMERA_NOT_SUPPORTED: &str = "This platform doesn't support camera yet";
 
 pub struct Cameras;
 
@@ -36,7 +31,6 @@ pub fn primary_camera_exists() -> bool {
     Cameras::exists(PRIMARY_CAMERA_IDX)
 }
 
-#[cfg(any(target_os = "windows", target_os = "linux"))]
 impl Cameras {
     pub fn all_info() -> ResultType<Vec<DisplayInfo>> {
         match query(ApiBackend::Auto) {
@@ -158,41 +152,13 @@ impl Cameras {
     }
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-impl Cameras {
-    pub fn all_info() -> ResultType<Vec<DisplayInfo>> {
-        return Ok(Vec::new());
-    }
-
-    pub fn exists(_index: usize) -> bool {
-        false
-    }
-
-    pub fn get_camera_resolution(_index: usize) -> ResultType<Resolution> {
-        bail!(CAMERA_NOT_SUPPORTED);
-    }
-
-    pub fn get_sync_cameras() -> Vec<DisplayInfo> {
-        vec![]
-    }
-
-    pub fn get_capturer(_current: usize) -> ResultType<Box<dyn TraitCapturer>> {
-        bail!(CAMERA_NOT_SUPPORTED);
-    }
-}
-
-#[cfg(any(target_os = "windows", target_os = "linux"))]
 pub struct CameraCapturer {
     camera: Camera,
     data: Vec<u8>,
     last_data: Vec<u8>, // for faster compare and copy
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
-pub struct CameraCapturer;
-
 impl CameraCapturer {
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
     fn new(current: usize) -> ResultType<Self> {
         let index = CameraIndex::Index(current as u32);
         let camera = Cameras::create_camera(&index)?;
@@ -203,15 +169,9 @@ impl CameraCapturer {
         })
     }
 
-    #[allow(dead_code)]
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    fn new(_current: usize) -> ResultType<Self> {
-        bail!(CAMERA_NOT_SUPPORTED);
-    }
 }
 
 impl TraitCapturer for CameraCapturer {
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
     fn frame<'a>(&'a mut self, _timeout: std::time::Duration) -> std::io::Result<Frame<'a>> {
         // TODO: move this check outside `frame`.
         if !self.camera.is_stream_open() {
@@ -228,22 +188,12 @@ impl TraitCapturer for CameraCapturer {
                     Ok(decoded) => {
                         self.data = decoded.as_raw().to_vec();
                         crate::would_block_if_equal(&mut self.last_data, &self.data)?;
-                        // FIXME: macos's PixelBuffer cannot be directly created from bytes slice.
-                        cfg_if::cfg_if! {
-                            if #[cfg(any(target_os = "linux", target_os = "windows"))] {
-                                Ok(Frame::PixelBuffer(PixelBuffer::new(
-                                    &self.data,
-                                    Pixfmt::RGBA,
-                                    decoded.width() as usize,
-                                    decoded.height() as usize,
-                                )))
-                            } else {
-                                Err(io::Error::new(
-                                    io::ErrorKind::Other,
-                                    format!("Camera is not supported on this platform yet"),
-                                ))
-                            }
-                        }
+                        Ok(Frame::PixelBuffer(PixelBuffer::new(
+                            &self.data,
+                            Pixfmt::RGBA,
+                            decoded.width() as usize,
+                            decoded.height() as usize,
+                        )))
                     }
                     Err(e) => Err(io::Error::new(
                         io::ErrorKind::Other,
@@ -256,14 +206,6 @@ impl TraitCapturer for CameraCapturer {
                 format!("Camera frame error: {}", e),
             )),
         }
-    }
-
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    fn frame<'a>(&'a mut self, _timeout: std::time::Duration) -> std::io::Result<Frame<'a>> {
-        Err(io::Error::new(
-            io::ErrorKind::Other,
-            CAMERA_NOT_SUPPORTED.to_string(),
-        ))
     }
 
     #[cfg(windows)]

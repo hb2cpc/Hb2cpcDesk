@@ -1,6 +1,4 @@
 use base::config::keys::{self, *};
-#[cfg(any(target_os = "android", target_os = "ios"))]
-use hbb_common::password_security;
 use hbb_common::{
     allow_err,
     bytes::Bytes,
@@ -11,13 +9,11 @@ use hbb_common::{
     rendezvous_proto::*,
     tokio,
 };
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use hbb_common::{
     sleep,
     tokio::{sync::mpsc, time},
 };
 use serde_derive::Serialize;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use std::process::Child;
 use std::{
     collections::HashMap,
@@ -25,27 +21,18 @@ use std::{
 };
 
 use crate::common::SOFTWARE_UPDATE_URL;
-#[cfg(feature = "flutter")]
-use crate::hbbs_http::account;
-#[cfg(not(any(target_os = "ios")))]
 use crate::ipc;
 
 type Message = RendezvousMessage;
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub type Children = Arc<Mutex<(bool, HashMap<(String, String), Child>)>>;
 
 #[derive(Clone, Debug, Serialize)]
 pub struct UiStatus {
     pub status_num: i32,
-    #[cfg(not(feature = "flutter"))]
     pub key_confirmed: bool,
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     pub mouse_time: i64,
-    #[cfg(not(feature = "flutter"))]
     pub id: String,
-    #[cfg(feature = "flutter")]
-    pub video_conn_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -58,14 +45,9 @@ pub struct LoginDeviceInfo {
 lazy_static::lazy_static! {
     static ref UI_STATUS : Arc<Mutex<UiStatus>> = Arc::new(Mutex::new(UiStatus{
         status_num: 0,
-        #[cfg(not(feature = "flutter"))]
         key_confirmed: false,
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         mouse_time: 0,
-        #[cfg(not(feature = "flutter"))]
         id: "".to_owned(),
-        #[cfg(feature = "flutter")]
-        video_conn_count: 0,
     }));
     static ref ASYNC_JOB_STATUS : Arc<Mutex<String>> = Default::default();
     static ref ASYNC_HTTP_STATUS : Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(HashMap::new()));
@@ -73,7 +55,6 @@ lazy_static::lazy_static! {
     static ref IS_REMOTE_MODIFY_ENABLED_BY_CONTROL_PERMISSIONS : Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 lazy_static::lazy_static! {
     static ref OPTION_SYNCED: Arc<Mutex<bool>> = Default::default();
     static ref OPTIONS : Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(Config::get_options()));
@@ -87,15 +68,6 @@ lazy_static::lazy_static! {
 }
 
 const INIT_ASYNC_JOB_STATUS: &str = " ";
-
-#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
-#[inline]
-pub fn get_id() -> String {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    return Config::get_id();
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    return ipc::get_id();
-}
 
 #[inline]
 pub fn goto_install() {
@@ -140,10 +112,7 @@ pub fn show_run_without_install() -> bool {
 pub fn get_license() -> String {
     #[cfg(windows)]
     if let Ok(lic) = crate::platform::windows::get_license_from_exe_name() {
-        #[cfg(feature = "flutter")]
-        return format!("Key: {}\nHost: {}\nAPI: {}", lic.key, lic.host, lic.api);
         // default license format is html formed (sciter)
-        #[cfg(not(feature = "flutter"))]
         return format!(
             "<br /> Key: {} <br /> Host: {} API: {}",
             lic.key, lic.host, lic.api
@@ -154,7 +123,6 @@ pub fn get_license() -> String {
 
 #[inline]
 pub fn refresh_options() {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         *OPTIONS.lock().unwrap() = Config::get_options();
     }
@@ -162,7 +130,6 @@ pub fn refresh_options() {
 
 #[inline]
 pub fn get_option<T: AsRef<str>>(key: T) -> String {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let map = OPTIONS.lock().unwrap();
         if let Some(v) = map.get(key.as_ref()) {
@@ -171,30 +138,18 @@ pub fn get_option<T: AsRef<str>>(key: T) -> String {
             "".to_owned()
         }
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        Config::get_option(key.as_ref())
-    }
 }
 
 #[inline]
 pub fn use_texture_render() -> bool {
-    #[cfg(target_os = "android")]
-    return false;
-    #[cfg(target_os = "ios")]
-    return false;
-
-    #[cfg(target_os = "macos")]
-    return cfg!(feature = "flutter")
-        && LocalConfig::get_option(keys::OPTION_TEXTURE_RENDER) == "Y";
 
     #[cfg(target_os = "linux")]
-    return cfg!(feature = "flutter")
+    return false
         && LocalConfig::get_option(keys::OPTION_TEXTURE_RENDER) != "N";
 
     #[cfg(target_os = "windows")]
     {
-        if !cfg!(feature = "flutter") {
+        if !false {
             return false;
         }
         // https://learn.microsoft.com/en-us/windows/win32/sysinfo/targeting-your-application-at-windows-8-1
@@ -229,17 +184,6 @@ pub fn get_local_option(key: String) -> String {
 }
 
 #[inline]
-#[cfg(feature = "flutter")]
-pub fn get_hard_option(key: String) -> String {
-    config::HARD_SETTINGS
-        .read()
-        .unwrap()
-        .get(&key)
-        .cloned()
-        .unwrap_or_default()
-}
-
-#[inline]
 pub fn get_builtin_option(key: &str) -> String {
     crate::get_builtin_option(key)
 }
@@ -262,30 +206,6 @@ pub fn resolve_avatar_url(avatar: String) -> String {
     avatar
 }
 
-#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
-#[inline]
-pub fn get_local_flutter_option(key: String) -> String {
-    LocalConfig::get_flutter_option(&key)
-}
-
-#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
-#[inline]
-pub fn set_local_flutter_option(key: String, value: String) {
-    LocalConfig::set_flutter_option(key, value);
-}
-
-#[cfg(feature = "flutter")]
-#[inline]
-pub fn get_kb_layout_type() -> String {
-    LocalConfig::get_kb_layout_type()
-}
-
-#[cfg(feature = "flutter")]
-#[inline]
-pub fn set_kb_layout_type(kb_layout_type: String) {
-    LocalConfig::set_kb_layout_type(kb_layout_type);
-}
-
 #[inline]
 pub fn peer_has_password(id: String) -> bool {
     !PeerConfig::load(&id).password.is_empty()
@@ -305,25 +225,6 @@ pub fn get_peer_option(id: String, name: String) -> String {
 }
 
 #[inline]
-#[cfg(feature = "flutter")]
-pub fn get_peer_flutter_option(id: String, name: String) -> String {
-    let c = PeerConfig::load(&id);
-    c.ui_flutter.get(&name).unwrap_or(&"".to_owned()).to_owned()
-}
-
-#[inline]
-#[cfg(feature = "flutter")]
-pub fn set_peer_flutter_option(id: String, name: String, value: String) {
-    let mut c = PeerConfig::load(&id);
-    if value.is_empty() {
-        c.ui_flutter.remove(&name);
-    } else {
-        c.ui_flutter.insert(name, value);
-    }
-    c.store(&id);
-}
-
-#[inline]
 pub fn set_peer_option(id: String, name: String, value: String) {
     let mut c = PeerConfig::load(&id);
     if value.is_empty() {
@@ -337,13 +238,8 @@ pub fn set_peer_option(id: String, name: String, value: String) {
 #[inline]
 pub fn get_options() -> String {
     let options = {
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         {
             OPTIONS.lock().unwrap()
-        }
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        {
-            Config::get_options()
         }
     };
     let mut m = serde_json::Map::new();
@@ -359,64 +255,11 @@ pub fn test_if_valid_server(host: String, test_with_proxy: bool) -> String {
 }
 
 #[inline]
-#[cfg(feature = "flutter")]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
-pub fn get_sound_inputs() -> Vec<String> {
-    let mut a = Vec::new();
-    #[cfg(not(target_os = "linux"))]
-    {
-        fn get_sound_inputs_() -> Vec<String> {
-            let mut out = Vec::new();
-            use cpal::traits::{DeviceTrait, HostTrait};
-            // Do not use `cpal::host_from_id(cpal::HostId::ScreenCaptureKit)` for feature = "screencapturekit"
-            // Because we explicitly handle the "System Sound" device.
-            let host = cpal::default_host();
-            if let Ok(devices) = host.devices() {
-                for device in devices {
-                    if device.default_input_config().is_err() {
-                        continue;
-                    }
-                    if let Ok(name) = device.name() {
-                        out.push(name);
-                    }
-                }
-            }
-            out
-        }
-
-        let inputs = Arc::new(Mutex::new(Vec::new()));
-        let cloned = inputs.clone();
-        // can not call below in UI thread, because conflict with sciter sound com initialization
-        std::thread::spawn(move || *cloned.lock().unwrap() = get_sound_inputs_())
-            .join()
-            .ok();
-        for name in inputs.lock().unwrap().drain(..) {
-            a.push(name);
-        }
-    }
-    #[cfg(target_os = "linux")]
-    {
-        let inputs: Vec<String> = crate::platform::linux::get_pa_sources()
-            .drain(..)
-            .map(|x| x.1)
-            .collect();
-
-        for name in inputs {
-            a.push(name);
-        }
-    }
-    a
-}
-
-#[inline]
 pub fn set_options(m: HashMap<String, String>) {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         *OPTIONS.lock().unwrap() = m.clone();
         ipc::set_options(m).ok();
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    Config::set_options(m);
 }
 
 #[inline]
@@ -427,14 +270,6 @@ pub fn set_option(key: String, value: String) {
         return;
     }
     if &key == "stop-service" {
-        #[cfg(target_os = "macos")]
-        {
-            let is_stop = value == "Y";
-            if is_stop && crate::platform::uninstall_service(true, false) {
-                return;
-            }
-        }
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
         {
             if crate::platform::is_installed() {
                 if value == "Y" {
@@ -450,10 +285,8 @@ pub fn set_option(key: String, value: String) {
             }
         }
     } else if &key == "audio-input" {
-        #[cfg(not(target_os = "ios"))]
         crate::audio_service::restart();
     }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let mut options = OPTIONS.lock().unwrap();
         if value.is_empty() {
@@ -462,11 +295,6 @@ pub fn set_option(key: String, value: String) {
             options.insert(key.clone(), value.clone());
         }
         ipc::set_options(options.clone()).ok();
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        let _nat = crate::CheckTestNatType::new();
-        Config::set_option(key, value);
     }
 }
 
@@ -488,10 +316,7 @@ pub fn install_options() -> String {
 
 #[inline]
 pub fn get_socks() -> Vec<String> {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let s = ipc::get_socks();
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    let s = Config::get_socks();
     match s {
         None => Vec::new(),
         Some(s) => {
@@ -511,45 +336,12 @@ pub fn set_socks(proxy: String, username: String, password: String) {
         username,
         password,
     };
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     ipc::set_socks(socks).ok();
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        let _nat = crate::CheckTestNatType::new();
-        if socks.proxy.is_empty() {
-            Config::set_socks(None);
-        } else {
-            Config::set_socks(Some(socks));
-        }
-        log::info!("socks updated");
-    }
-    #[cfg(target_os = "android")]
-    {
-        crate::RendezvousMediator::restart();
-    }
 }
 
-#[inline]
-#[cfg(feature = "flutter")]
-pub fn get_proxy_status() -> bool {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    return ipc::get_proxy_status();
-
-    // Currently, only the desktop version has proxy settings.
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    return false;
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[inline]
 pub fn is_installed() -> bool {
     crate::platform::is_installed()
-}
-
-#[cfg(any(target_os = "android", target_os = "ios"))]
-#[inline]
-pub fn is_installed() -> bool {
-    false
 }
 
 #[inline]
@@ -578,14 +370,12 @@ pub fn is_installed_lower_version() -> bool {
 }
 
 #[inline]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn get_mouse_time() -> f64 {
     UI_STATUS.lock().unwrap().mouse_time as f64
 }
 
 #[inline]
 pub fn check_mouse_time() {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let sender = SENDER.lock().unwrap();
         allow_err!(sender.send(ipc::Data::MouseMoveTime(0)));
@@ -593,32 +383,22 @@ pub fn check_mouse_time() {
 }
 
 #[inline]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn get_connect_status() -> UiStatus {
     UI_STATUS.lock().unwrap().clone()
 }
 
 #[inline]
 pub fn temporary_password() -> String {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    return password_security::temporary_password();
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     return TEMPORARY_PASSWD.lock().unwrap().clone();
 }
 
 #[inline]
 pub fn update_temporary_password() {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    password_security::update_temporary_password();
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     allow_err!(ipc::update_temporary_password());
 }
 
 #[inline]
 pub fn is_permanent_password_set() -> bool {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    return Config::has_permanent_password();
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         let daemon_is_set = ipc::is_permanent_password_set();
         // `daemon_is_set` is authoritative for the return value. Local storage is only used to
@@ -638,9 +418,6 @@ pub fn is_permanent_password_set() -> bool {
 
 #[inline]
 pub fn is_local_permanent_password_set() -> bool {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    return Config::has_local_permanent_password();
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         allow_err!(ipc::sync_permanent_password_storage_from_daemon());
         Config::has_local_permanent_password()
@@ -651,11 +428,6 @@ pub fn set_permanent_password_with_result(password: String) -> bool {
     if config::Config::is_disable_change_permanent_password() {
         return false;
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        return config::Config::set_permanent_password(&password);
-    }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         match crate::ipc::set_permanent_password_with_ack(password) {
             Ok(ok) => ok,
@@ -684,34 +456,16 @@ pub fn store_fav(fav: Vec<String>) {
 
 #[inline]
 pub fn is_process_trusted(_prompt: bool) -> bool {
-    #[cfg(target_os = "macos")]
-    return crate::platform::macos::is_process_trusted(_prompt);
-    #[cfg(not(target_os = "macos"))]
     return true;
 }
 
 #[inline]
 pub fn is_can_screen_recording(_prompt: bool) -> bool {
-    #[cfg(target_os = "macos")]
-    return crate::platform::macos::is_can_screen_recording(_prompt);
-    #[cfg(not(target_os = "macos"))]
     return true;
 }
 
 #[inline]
 pub fn is_installed_daemon(_prompt: bool) -> bool {
-    #[cfg(target_os = "macos")]
-    return crate::platform::macos::is_installed_daemon(_prompt);
-    #[cfg(not(target_os = "macos"))]
-    return true;
-}
-
-#[inline]
-#[cfg(feature = "flutter")]
-pub fn is_can_input_monitoring(_prompt: bool) -> bool {
-    #[cfg(target_os = "macos")]
-    return crate::platform::macos::is_can_input_monitoring(_prompt);
-    #[cfg(not(target_os = "macos"))]
     return true;
 }
 
@@ -767,48 +521,10 @@ pub fn get_version() -> String {
     crate::VERSION.to_owned()
 }
 
-#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
-#[inline]
-pub fn get_app_name() -> String {
-    crate::get_app_name()
-}
-
 #[cfg(windows)]
 #[inline]
 pub fn create_shortcut(_id: String) {
     crate::platform::windows::create_shortcut(&_id).ok();
-}
-
-#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
-#[inline]
-pub fn discover() {
-    std::thread::spawn(move || {
-        allow_err!(crate::lan::discover());
-    });
-}
-
-#[cfg(feature = "flutter")]
-pub fn peer_to_map(id: String, p: PeerConfig) -> HashMap<&'static str, String> {
-    use hbb_common::sodiumoxide::base64;
-    HashMap::<&str, String>::from_iter([
-        ("id", id),
-        ("username", p.info.username.clone()),
-        ("hostname", p.info.hostname.clone()),
-        ("platform", p.info.platform.clone()),
-        (
-            "alias",
-            p.options.get("alias").unwrap_or(&"".to_owned()).to_owned(),
-        ),
-        (
-            "hash",
-            base64::encode(p.password, base64::Variant::Original),
-        ),
-    ])
-}
-
-#[cfg(feature = "flutter")]
-pub fn peer_exists(id: &str) -> bool {
-    PeerConfig::exists(id)
 }
 
 #[inline]
@@ -849,16 +565,6 @@ pub fn reset_async_job_status() {
     *ASYNC_JOB_STATUS.lock().unwrap() = get_init_async_job_status();
 }
 
-#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
-#[inline]
-pub fn change_id(id: String) {
-    reset_async_job_status();
-    let old_id = get_id();
-    std::thread::spawn(move || {
-        change_id_shared(id, old_id);
-    });
-}
-
 #[inline]
 pub fn http_request(url: String, method: String, body: Option<String>, header: String) {
     // Respond to concurrent requests for resources
@@ -888,7 +594,6 @@ pub fn get_async_http_status(url: String) -> Option<String> {
 }
 
 #[inline]
-#[cfg(not(feature = "flutter"))]
 pub fn post_request(url: String, body: String, header: String) {
     *ASYNC_JOB_STATUS.lock().unwrap() = " ".to_owned();
     std::thread::spawn(move || {
@@ -975,21 +680,12 @@ pub fn video_save_directory(root: bool) -> String {
         }
     }
     // Get directory from config file otherwise --server will use the old value from global var.
-    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[cfg(target_os = "linux")]
     let dir = LocalConfig::get_option_from_file(OPTION_VIDEO_SAVE_DIRECTORY);
-    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    #[cfg(not(target_os = "linux"))]
     let dir = LocalConfig::get_option(OPTION_VIDEO_SAVE_DIRECTORY);
     if let Some(dir) = trim_video_save_directory(&dir) {
         return dir.to_owned();
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    if let Ok(home) = config::APP_HOME_DIR.read() {
-        let mut path = home.to_owned();
-        path.push_str(format!("/{appname}/ScreenRecord").as_str());
-        let dir = try_create(&std::path::Path::new(&path));
-        if !dir.is_empty() {
-            return dir;
-        }
     }
 
     if let Some(user) = directories_next::UserDirs::new() {
@@ -1014,9 +710,8 @@ pub fn video_save_directory(root: bool) -> String {
     }
 
     // same order as above
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     if let Some(home) = crate::platform::get_active_user_home() {
-        let name = if cfg!(target_os = "macos") {
+        let name = if false {
             "Movies"
         } else {
             "Videos"
@@ -1092,9 +787,6 @@ pub fn deploy_device(token: String, new_id: Option<String>) -> DeployResult {
     if token.is_empty() {
         return DeployResult::Error("token is required!".to_owned());
     }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    let local_id = Config::get_id();
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let local_id = ipc::get_id();
     let id_to_deploy = new_id.clone().unwrap_or_else(|| local_id.clone());
     let uuid = crate::encode64(hbb_common::get_uuid());
@@ -1115,12 +807,6 @@ pub fn deploy_device(token: String, new_id: Option<String>) -> DeployResult {
         "OK" => {
             if let Some(new_id) = new_id {
                 if new_id != local_id {
-                    #[cfg(any(target_os = "android", target_os = "ios"))]
-                    {
-                        Config::set_key_confirmed(false);
-                        Config::set_id(&new_id);
-                    }
-                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
                     if let Err(err) = ipc::set_config("id", new_id) {
                         return DeployResult::Error(format!(
                             "Failed to persist deployed id locally: {}",
@@ -1129,16 +815,8 @@ pub fn deploy_device(token: String, new_id: Option<String>) -> DeployResult {
                     }
                 }
             }
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             if let Err(err) = ipc::notify_deployed() {
                 log::warn!("Failed to notify deployed state: {}", err);
-            }
-            #[cfg(target_os = "android")]
-            {
-                crate::rendezvous_mediator::NEEDS_DEPLOY
-                    .store(false, std::sync::atomic::Ordering::SeqCst);
-                crate::rendezvous_mediator::reset_needs_deploy_notification();
-                crate::rendezvous_mediator::RendezvousMediator::restart();
             }
             DeployResult::Ok
         }
@@ -1158,7 +836,7 @@ pub fn deploy_device(token: String, new_id: Option<String>) -> DeployResult {
 #[inline]
 pub fn has_hwcodec() -> bool {
     // Has real hardware codec using gpu
-    (cfg!(feature = "hwcodec") && cfg!(not(target_os = "ios"))) || cfg!(feature = "mediacodec")
+    (cfg!(feature = "hwcodec") && true) || false
 }
 
 #[inline]
@@ -1166,49 +844,11 @@ pub fn has_vram() -> bool {
     cfg!(feature = "vram")
 }
 
-#[cfg(feature = "flutter")]
-#[inline]
-pub fn supported_hwdecodings() -> (bool, bool) {
-    let decoding =
-        scrap::codec::Decoder::supported_decodings(None, use_texture_render(), None, &vec![]);
-    #[allow(unused_mut)]
-    let (mut h264, mut h265) = (decoding.ability_h264 > 0, decoding.ability_h265 > 0);
-    #[cfg(feature = "vram")]
-    {
-        // supported_decodings check runtime luid
-        let vram = scrap::vram::VRamDecoder::possible_available_without_check();
-        if vram.0 {
-            h264 = true;
-        }
-        if vram.1 {
-            h265 = true;
-        }
-    }
-    (h264, h265)
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[inline]
 pub fn is_root() -> bool {
     crate::platform::is_root()
 }
 
-#[cfg(any(target_os = "android", target_os = "ios"))]
-#[inline]
-pub fn is_root() -> bool {
-    false
-}
-
-#[cfg(any(target_os = "android", target_os = "ios", feature = "flutter"))]
-#[inline]
-pub fn check_super_user_permission() -> bool {
-    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-    return crate::platform::check_super_user_permission().unwrap_or(false);
-    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-    return true;
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn check_zombie() {
     let mut deads = Vec::new();
     loop {
@@ -1232,7 +872,6 @@ pub fn check_zombie() {
 }
 
 #[inline]
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn recent_sessions_updated() -> bool {
     let mut children = CHILDREN.lock().unwrap();
     if children.0 {
@@ -1243,7 +882,6 @@ pub fn recent_sessions_updated() -> bool {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios", feature = "flutter")))]
 pub fn new_remote(id: String, remote_type: String, force_relay: bool) {
     let mut lock = CHILDREN.lock().unwrap();
     let mut args = vec![format!("--{}", remote_type), id.clone()];
@@ -1310,54 +948,18 @@ pub fn new_remote_with_password(
 
 // Make sure `SENDER` is inited here.
 #[inline]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn start_option_status_sync() {
     let _sender = SENDER.lock().unwrap();
 }
 
 // not call directly
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn check_connect_status(reconnect: bool) -> mpsc::UnboundedSender<ipc::Data> {
     let (tx, rx) = mpsc::unbounded_channel::<ipc::Data>();
     std::thread::spawn(move || check_connect_status_(reconnect, rx));
     tx
 }
 
-#[cfg(feature = "flutter")]
-pub fn account_auth(op: String, id: String, uuid: String, remember_me: bool) {
-    account::OidcSession::account_auth(get_api_server(), op, id, uuid, remember_me);
-}
-
-#[cfg(feature = "flutter")]
-pub fn account_auth_cancel() {
-    account::OidcSession::auth_cancel();
-}
-
-#[cfg(feature = "flutter")]
-pub fn account_auth_result() -> String {
-    serde_json::to_string(&account::OidcSession::get_result()).unwrap_or_default()
-}
-
-#[cfg(feature = "flutter")]
-pub fn set_user_default_option(key: String, value: String) {
-    use hbb_common::config::UserDefaultConfig;
-    UserDefaultConfig::load().set(key, value);
-}
-
-#[cfg(feature = "flutter")]
-pub fn get_user_default_option(key: String) -> String {
-    use hbb_common::config::UserDefaultConfig;
-    UserDefaultConfig::load().get(&key)
-}
-
 pub fn get_fingerprint() -> String {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    if Config::get_key_confirmed() {
-        return crate::common::pk_to_fingerprint(Config::get_key_pair().1);
-    } else {
-        return "".to_owned();
-    }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     return ipc::get_fingerprint();
 }
 
@@ -1378,18 +980,13 @@ pub fn get_login_device_info_json() -> String {
 
 // notice: avoiding create ipc connection repeatedly,
 // because windows named pipe has serious memory leak issue.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[tokio::main(flavor = "current_thread")]
 async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc::Data>) {
-    #[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+    #[cfg(feature = "personal-lite")]
     crate::personal::connectivity::attach();
-    #[cfg(not(feature = "flutter"))]
     let mut key_confirmed = false;
     let mut rx = rx;
     let mut mouse_time = 0;
-    #[cfg(feature = "flutter")]
-    let mut video_conn_count = 0;
-    #[cfg(not(feature = "flutter"))]
     let mut id = "".to_owned();
     let is_cm = crate::common::is_cm();
 
@@ -1407,7 +1004,6 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                                 }
                                 break;
                             }
-                            #[cfg(not(any(target_os = "android", target_os = "ios")))]
                             Ok(Some(ipc::Data::MouseMoveTime(v))) => {
                                 mouse_time = v;
                                 UI_STATUS.lock().unwrap().mouse_time = v;
@@ -1418,7 +1014,6 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                             }
                             Ok(Some(ipc::Data::Config((name, Some(value))))) => {
                                 if name == "id" {
-                                    #[cfg(not(feature = "flutter"))]
                                     {
                                         id = value;
                                     }
@@ -1426,28 +1021,18 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                                     *TEMPORARY_PASSWD.lock().unwrap() = value;
                                 }
                             }
-                            #[cfg(feature = "flutter")]
-                            Ok(Some(ipc::Data::VideoConnCount(Some(n)))) => {
-                                video_conn_count = n;
-                            }
                             Ok(Some(ipc::Data::OnlineStatus(Some((mut x, _c))))) => {
                                 if x > 0 {
                                     x = 1
                                 }
-                                #[cfg(not(feature = "flutter"))]
                                 {
                                     key_confirmed = _c;
                                 }
                                 *UI_STATUS.lock().unwrap() = UiStatus {
                                     status_num: x as _,
-                                    #[cfg(not(feature = "flutter"))]
                                     key_confirmed: _c,
-                                    #[cfg(not(any(target_os = "android", target_os = "ios")))]
                                     mouse_time,
-                                    #[cfg(not(feature = "flutter"))]
                                     id: id.clone(),
-                                    #[cfg(feature = "flutter")]
-                                    video_conn_count,
                                 };
                             }
                             Ok(Some(ipc::Data::ControlPermissionsRemoteModify(v))) => {
@@ -1474,8 +1059,6 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
                         c.send(&ipc::Data::Options(None)).await.ok();
                         c.send(&ipc::Data::Config(("id".to_owned(), None))).await.ok();
                         c.send(&ipc::Data::Config(("temporary-password".to_owned(), None))).await.ok();
-                        #[cfg(feature = "flutter")]
-                        c.send(&ipc::Data::VideoConnCount(None)).await.ok();
                         c.send(&ipc::Data::ControlPermissionsRemoteModify(None)).await.ok();
                         #[cfg(target_os = "windows")]
                         c.send(&ipc::Data::FileTransferEnabledState(None)).await.ok();
@@ -1492,14 +1075,9 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
         }
         *UI_STATUS.lock().unwrap() = UiStatus {
             status_num: -1,
-            #[cfg(not(feature = "flutter"))]
             key_confirmed,
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             mouse_time,
-            #[cfg(not(feature = "flutter"))]
             id: id.clone(),
-            #[cfg(feature = "flutter")]
-            video_conn_count,
         };
         sleep(1.).await;
     }
@@ -1507,22 +1085,8 @@ async fn check_connect_status_(reconnect: bool, rx: mpsc::UnboundedReceiver<ipc:
 
 #[allow(dead_code)]
 pub fn option_synced() -> bool {
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         OPTION_SYNCED.lock().unwrap().clone()
-    }
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    {
-        true
-    }
-}
-
-#[cfg(any(target_os = "android", feature = "flutter"))]
-#[cfg(not(any(target_os = "ios")))]
-#[tokio::main(flavor = "current_thread")]
-pub(crate) async fn send_to_cm(data: &ipc::Data) {
-    if let Ok(mut c) = ipc::connect(1000, "_cm").await {
-        c.send(data).await.ok();
     }
 }
 
@@ -1549,25 +1113,19 @@ pub async fn change_id_shared_(id: String, old_id: String) -> &'static str {
         return INVALID_FORMAT;
     }
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let uuid = Bytes::from(
         hbb_common::machine_uid::get()
             .unwrap_or("".to_owned())
             .as_bytes()
             .to_vec(),
     );
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    let uuid = Bytes::from(hbb_common::get_uuid());
 
     if uuid.is_empty() {
         log::error!("Failed to change id, uuid is_empty");
         return UNKNOWN_ERROR;
     }
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     let rendezvous_servers = crate::ipc::get_rendezvous_servers(1_000).await;
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    let rendezvous_servers = Config::get_rendezvous_servers();
 
     let mut futs = Vec::new();
     let err: Arc<Mutex<&str>> = Default::default();
@@ -1586,13 +1144,7 @@ pub async fn change_id_shared_(id: String, old_id: String) -> &'static str {
     join_all(futs).await;
     let err = *err.lock().unwrap();
     if err.is_empty() {
-        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         crate::ipc::set_config_async("id", id.to_owned()).await.ok();
-        #[cfg(any(target_os = "android", target_os = "ios"))]
-        {
-            Config::set_key_confirmed(false);
-            Config::set_id(&id);
-        }
     }
     err
 }
@@ -1668,10 +1220,7 @@ pub fn handle_relay_id(id: &str) -> &str {
 }
 
 pub fn support_remove_wallpaper() -> bool {
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
     return crate::platform::WallPaperRemover::support();
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
-    return false;
 }
 
 pub fn has_valid_2fa() -> bool {
@@ -1707,7 +1256,6 @@ pub fn verify_bot(token: String) -> String {
 
 pub fn check_hwcodec() {
     #[cfg(feature = "hwcodec")]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     {
         use std::sync::Once;
         static ONCE: Once = Once::new();
@@ -1721,55 +1269,6 @@ pub fn check_hwcodec() {
             }
         })
     }
-}
-
-#[cfg(feature = "flutter")]
-pub fn get_unlock_pin() -> String {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    return String::default();
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    return ipc::get_unlock_pin();
-}
-
-#[cfg(feature = "flutter")]
-pub fn set_unlock_pin(pin: String) -> String {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    return String::default();
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    match ipc::set_unlock_pin(pin, true) {
-        Ok(_) => String::default(),
-        Err(err) => err.to_string(),
-    }
-}
-
-#[cfg(feature = "flutter")]
-pub fn get_trusted_devices() -> String {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    return Config::get_trusted_devices_json();
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    return ipc::get_trusted_devices();
-}
-
-#[cfg(feature = "flutter")]
-pub fn remove_trusted_devices(json: &str) {
-    let hwids = serde_json::from_str::<Vec<Bytes>>(json).unwrap_or_default();
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    Config::remove_trusted_devices(&hwids);
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    ipc::remove_trusted_devices(hwids);
-}
-
-#[cfg(feature = "flutter")]
-pub fn clear_trusted_devices() {
-    #[cfg(any(target_os = "android", target_os = "ios"))]
-    Config::clear_trusted_devices();
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    ipc::clear_trusted_devices();
-}
-
-#[cfg(feature = "flutter")]
-pub fn max_encrypt_len() -> usize {
-    hbb_common::config::ENCRYPT_MAX_LEN
 }
 
 pub fn is_remote_modify_enabled_by_control_permissions() -> Option<bool> {

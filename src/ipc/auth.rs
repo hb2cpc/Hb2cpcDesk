@@ -1,9 +1,8 @@
 use crate::ipc::{Connection, ConnectionTmpl};
-#[cfg(all(windows, not(feature = "flutter")))]
+#[cfg(windows)]
 use hbb_common::sha2::{Digest, Sha256};
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 use hbb_common::{anyhow, bail, log, ResultType};
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 use hbb_common::{
     libc,
     tokio::io::{AsyncRead, AsyncWrite},
@@ -12,15 +11,12 @@ use hbb_common::{
 use parity_tokio_ipc::SecurityAttributes;
 #[cfg(windows)]
 use std::io;
-#[cfg(all(windows, not(feature = "flutter")))]
+#[cfg(windows)]
 use std::io::Read;
-#[cfg(target_os = "macos")]
-use std::os::unix::fs::MetadataExt;
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 use std::os::unix::io::RawFd;
 #[cfg(windows)]
 use std::os::windows::io::AsRawHandle;
-#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -70,42 +66,6 @@ pub(crate) fn portable_service_listener_security_attributes() -> io::Result<Secu
     })
 }
 
-#[cfg(target_os = "macos")]
-#[inline]
-fn macos_service_ipc_allows_gui_and_service_binaries(
-    peer_exe: &Path,
-    current_exe: &Path,
-    postfix: &str,
-) -> bool {
-    if postfix != crate::POSTFIX_SERVICE {
-        return false;
-    }
-    let Some(peer_dir) = peer_exe.parent() else {
-        return false;
-    };
-    let Some(current_dir) = current_exe.parent() else {
-        return false;
-    };
-    if !executable_paths_match(peer_dir, current_dir) {
-        return false;
-    }
-
-    // On installed macOS builds, `_service` is listened by the `service` binary while the GUI
-    // process connects from the app executable within the same app bundle.
-    let gui_exe_name = std::ffi::OsString::from(crate::get_app_name());
-    let gui_exe = gui_exe_name.as_os_str();
-    let service_exe = std::ffi::OsStr::new("service");
-    let allowed_exe = [Some(gui_exe), Some(service_exe)];
-    let peer_name = peer_exe.file_name();
-    let current_name = current_exe.file_name();
-    allowed_exe
-        .iter()
-        .any(|name| os_str_eq_ignore_ascii_case(peer_name, *name))
-        && allowed_exe
-            .iter()
-            .any(|name| os_str_eq_ignore_ascii_case(current_name, *name))
-}
-
 #[cfg(target_os = "windows")]
 #[inline]
 fn windows_portable_service_ipc_allows_logon_helper_executable(
@@ -115,11 +75,6 @@ fn windows_portable_service_ipc_allows_logon_helper_executable(
     if postfix != "_portable_service" {
         return false;
     }
-    #[cfg(feature = "flutter")]
-    {
-        false
-    }
-    #[cfg(not(feature = "flutter"))]
     {
         let Some((_, expected)) = crate::platform::windows::portable_service_logon_helper_paths()
         else {
@@ -162,27 +117,12 @@ fn is_allowed_windows_portable_service_peer(
     matches!(client_is_system, Some(true))
 }
 
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "linux")]
 #[inline]
 pub(crate) fn is_allowed_service_peer_uid(peer_uid: u32, active_uid: Option<u32>) -> bool {
     // Root is allowed at the UID gate because the service side may run as root.
     // Callers still enforce executable matching before accepting service-scoped peers.
     peer_uid == 0 || active_uid.is_some_and(|uid| uid == peer_uid)
-}
-
-#[cfg(target_os = "macos")]
-#[inline]
-fn console_owner_uid() -> Option<u32> {
-    fs::metadata("/dev/console")
-        .ok()
-        .map(|metadata| metadata.uid())
-}
-
-#[cfg(target_os = "macos")]
-#[inline]
-fn active_uid_strict() -> Option<u32> {
-    // Prefer the filesystem metadata over parsing external command output.
-    console_owner_uid()
 }
 
 #[cfg(target_os = "linux")]
@@ -201,7 +141,7 @@ fn active_uid_strict() -> Option<u32> {
     None
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 #[inline]
 pub(crate) fn active_uid() -> Option<u32> {
     active_uid_strict()
@@ -218,50 +158,21 @@ pub(crate) fn active_uid_cached() -> Option<u32> {
     crate::platform::linux::get_active_userid_cached()
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 #[inline]
 pub(crate) fn peer_uid_from_fd(fd: RawFd) -> Option<u32> {
     #[cfg(target_os = "linux")]
     {
         return peer_cred_from_fd(fd).map(|cred| cred.uid as u32);
     }
-    #[cfg(target_os = "macos")]
-    {
-        let mut uid = 0;
-        let mut gid = 0;
-        if unsafe { libc::getpeereid(fd, &mut uid, &mut gid) } == 0 {
-            Some(uid as u32)
-        } else {
-            None
-        }
-    }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 #[inline]
 fn peer_pid_from_fd(fd: RawFd) -> Option<u32> {
     #[cfg(target_os = "linux")]
     {
         return peer_cred_from_fd(fd).and_then(|cred| (cred.pid > 0).then_some(cred.pid as u32));
-    }
-    #[cfg(target_os = "macos")]
-    {
-        let mut pid = 0;
-        let mut len = std::mem::size_of::<libc::pid_t>() as _;
-        let rc = unsafe {
-            libc::getsockopt(
-                fd,
-                libc::SOL_LOCAL,
-                libc::LOCAL_PEERPID,
-                &mut pid as *mut _ as *mut libc::c_void,
-                &mut len,
-            )
-        };
-        if rc == 0 && pid > 0 {
-            Some(pid as _)
-        } else {
-            None
-        }
     }
 }
 
@@ -286,7 +197,6 @@ fn peer_cred_from_fd(fd: RawFd) -> Option<libc::ucred> {
     }
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[inline]
 fn current_exe_canonical_path() -> ResultType<PathBuf> {
     let current = std::env::current_exe()
@@ -322,33 +232,6 @@ fn peer_exe_canonical_path_by_pid(peer_pid: u32) -> ResultType<PathBuf> {
     })
 }
 
-#[cfg(target_os = "macos")]
-#[inline]
-fn peer_exe_canonical_path_by_pid(peer_pid: u32) -> ResultType<PathBuf> {
-    const PROC_PIDPATH_BUF_SIZE: usize = libc::PROC_PIDPATHINFO_MAXSIZE as _;
-    let mut buffer = vec![0u8; PROC_PIDPATH_BUF_SIZE];
-    let length = unsafe {
-        libc::proc_pidpath(
-            peer_pid as _,
-            buffer.as_mut_ptr() as _,
-            PROC_PIDPATH_BUF_SIZE as _,
-        )
-    };
-    if length <= 0 {
-        bail!("Failed to query peer process path from pid {}", peer_pid);
-    }
-    buffer.truncate(length as _);
-    let path = PathBuf::from(String::from_utf8_lossy(&buffer).to_string());
-    fs::canonicalize(&path).map_err(|err| {
-        anyhow::anyhow!(
-            "Failed to canonicalize peer executable path '{}': {}",
-            path.display(),
-            err
-        )
-        .into()
-    })
-}
-
 #[cfg(target_os = "windows")]
 #[inline]
 fn peer_exe_canonical_path_by_pid(peer_pid: u32) -> ResultType<PathBuf> {
@@ -363,7 +246,6 @@ fn peer_exe_canonical_path_by_pid(peer_pid: u32) -> ResultType<PathBuf> {
     })
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[inline]
 pub(crate) fn executable_paths_match(left: &Path, right: &Path) -> bool {
     #[cfg(target_os = "windows")]
@@ -381,42 +263,13 @@ pub(crate) fn executable_paths_match(left: &Path, right: &Path) -> bool {
         }
         return normalize(left) == normalize(right);
     }
-    #[cfg(target_os = "macos")]
-    {
-        return paths_refer_to_same_file(left, right);
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(not(target_os = "windows"))]
     {
         left == right
     }
 }
 
-#[cfg(target_os = "macos")]
-#[inline]
-fn paths_refer_to_same_file(left: &Path, right: &Path) -> bool {
-    if left == right {
-        return true;
-    }
-    let (Ok(left), Ok(right)) = (fs::metadata(left), fs::metadata(right)) else {
-        return false;
-    };
-    left.dev() == right.dev() && left.ino() == right.ino()
-}
-
-#[cfg(target_os = "macos")]
-#[inline]
-fn os_str_eq_ignore_ascii_case(
-    left: Option<&std::ffi::OsStr>,
-    right: Option<&std::ffi::OsStr>,
-) -> bool {
-    let (Some(left), Some(right)) = (left, right) else {
-        return false;
-    };
-    left.to_string_lossy()
-        .eq_ignore_ascii_case(&right.to_string_lossy())
-}
-
-#[cfg(all(windows, not(feature = "flutter")))]
+#[cfg(windows)]
 #[inline]
 fn file_sha256(path: &Path) -> ResultType<[u8; 32]> {
     let mut file = fs::File::open(path)?;
@@ -432,7 +285,7 @@ fn file_sha256(path: &Path) -> ResultType<[u8; 32]> {
     Ok(hasher.finalize().into())
 }
 
-#[cfg(all(windows, not(feature = "flutter")))]
+#[cfg(windows)]
 #[inline]
 fn portable_service_helper_is_trusted(
     peer_exe: &Path,
@@ -467,16 +320,11 @@ fn portable_service_helper_is_trusted(
     peer_hash == current_hash
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[inline]
 fn ensure_peer_executable_matches_current_by_pid(peer_pid: u32, postfix: &str) -> ResultType<()> {
     let peer_exe = peer_exe_canonical_path_by_pid(peer_pid)?;
     let current_exe = current_exe_canonical_path()?;
     if executable_paths_match(&peer_exe, &current_exe) {
-        return Ok(());
-    }
-    #[cfg(target_os = "macos")]
-    if macos_service_ipc_allows_gui_and_service_binaries(&peer_exe, &current_exe, postfix) {
         return Ok(());
     }
     #[cfg(target_os = "windows")]
@@ -492,7 +340,6 @@ fn ensure_peer_executable_matches_current_by_pid(peer_pid: u32, postfix: &str) -
     );
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", target_os = "windows"))]
 #[inline]
 pub(crate) fn ensure_peer_executable_matches_current_by_pid_opt(
     peer_pid: Option<u32>,
@@ -516,10 +363,9 @@ pub(crate) fn ensure_peer_executable_matches_current_by_fd(
     ensure_peer_executable_matches_current_by_pid(peer_pid, postfix)
 }
 
-#[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
 const UNAUTHORIZED_IPC_LOG_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 #[inline]
 fn log_rejected_service_connection(postfix: &str, peer_uid: Option<u32>, active_uid: Option<u32>) {
     hbb_common::throttled_log!(
@@ -572,7 +418,7 @@ pub(crate) fn log_rejected_windows_ipc_connection(
     );
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 pub(crate) fn authorize_service_scoped_ipc_connection(stream: &Connection, postfix: &str) -> bool {
     let peer_pid = stream.peer_pid();
     let (authorized, peer_uid, active_uid) = stream.service_authorization_status();
@@ -590,32 +436,6 @@ pub(crate) fn authorize_service_scoped_ipc_connection(stream: &Connection, postf
         return false;
     }
     true
-}
-
-#[cfg(target_os = "macos")]
-pub(crate) fn authorize_user_server_process(
-    peer_uid: Option<u32>,
-    peer_pid: Option<u32>,
-    expected_uid: u32,
-) -> bool {
-    if peer_uid != Some(expected_uid) {
-        return false;
-    }
-    let Some(peer_pid) = peer_pid else {
-        return false;
-    };
-    let Ok(peer_exe) = peer_exe_canonical_path_by_pid(peer_pid) else {
-        return false;
-    };
-    let expected_path = PathBuf::from(format!(
-        "/Applications/{}.app/Contents/MacOS/{}",
-        crate::get_app_name(),
-        crate::get_app_name()
-    ));
-    let Ok(expected_path) = fs::canonicalize(expected_path) else {
-        return false;
-    };
-    paths_refer_to_same_file(&peer_exe, &expected_path)
 }
 
 #[cfg(windows)]
@@ -706,7 +526,7 @@ pub(crate) fn authorize_windows_portable_service_ipc_connection(
     true
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[cfg(target_os = "linux")]
 impl<T> ConnectionTmpl<T>
 where
     T: AsyncRead + AsyncWrite + std::marker::Unpin + std::os::unix::io::AsRawFd,
@@ -872,7 +692,7 @@ impl ConnectionTmpl<parity_tokio_ipc::Connection> {
 #[cfg(test)]
 mod tests {
     #[test]
-    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[cfg(target_os = "linux")]
     fn test_service_peer_uid_policy() {
         assert!(super::is_allowed_service_peer_uid(0, None));
         assert!(super::is_allowed_service_peer_uid(501, Some(501)));
@@ -946,23 +766,10 @@ mod tests {
         assert!(super::executable_paths_match(&left, &right));
     }
 
-    #[test]
-    #[cfg(target_os = "macos")]
-    fn test_os_str_eq_ignore_ascii_case_for_process_names() {
-        assert!(super::os_str_eq_ignore_ascii_case(
-            Some(std::ffi::OsStr::new("RustDesk")),
-            Some(std::ffi::OsStr::new("rustdesk"))
-        ));
-        assert!(!super::os_str_eq_ignore_ascii_case(
-            Some(std::ffi::OsStr::new("RustDesk")),
-            Some(std::ffi::OsStr::new("service"))
-        ));
-    }
-
-    #[cfg(all(windows, not(feature = "flutter")))]
+    #[cfg(windows)]
     struct TempDirGuard(std::path::PathBuf);
 
-    #[cfg(all(windows, not(feature = "flutter")))]
+    #[cfg(windows)]
     impl Drop for TempDirGuard {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -970,7 +777,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(windows, not(feature = "flutter")))]
+    #[cfg(windows)]
     fn test_portable_service_helper_trust_requires_content_match() {
         let unique = format!(
             "rustdesk-portable-helper-trust-test-{}-{}",
@@ -996,7 +803,7 @@ mod tests {
     }
 
     #[test]
-    #[cfg(all(windows, not(feature = "flutter")))]
+    #[cfg(windows)]
     fn test_portable_service_helper_trust_accepts_matching_content() {
         let unique = format!(
             "rustdesk-portable-helper-trust-match-test-{}-{}",
@@ -1022,16 +829,4 @@ mod tests {
         ));
     }
 
-    #[cfg(target_os = "macos")]
-    #[test]
-    fn test_console_owner_uid_matches_get_active_userid() {
-        let console_uid =
-            super::console_owner_uid().expect("/dev/console must have a resolvable uid");
-        let raw_uid = crate::platform::macos::get_active_userid();
-        let parsed_uid: u32 = raw_uid
-            .trim()
-            .parse()
-            .unwrap_or_else(|_| panic!("failed to parse get_active_userid() output: '{raw_uid}'"));
-        assert_eq!(parsed_uid, console_uid);
-    }
 }

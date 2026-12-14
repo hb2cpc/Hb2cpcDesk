@@ -4,10 +4,10 @@ use hbb_common::{bail, config, rendezvous_proto::ConnType, ResultType};
 pub const APP_TITLE: &str = "Hb2cpcDesk";
 const SERVER: &str = "hb2cpc.top";
 
-#[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+#[cfg(feature = "personal-lite")]
 pub mod background;
 
-#[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+#[cfg(feature = "personal-lite")]
 pub mod connectivity;
 
 #[cfg(all(feature = "personal-lite", target_arch = "x86_64", any(windows, target_os = "linux")))]
@@ -51,11 +51,6 @@ pub fn rdp_forward_allowed(addr: &str) -> bool {
     // moves to 3390 when remote login holds 3389.
     #[cfg(target_os = "linux")]
     return matches!(addr, "localhost:3389" | "localhost:3390");
-    #[cfg(not(any(windows, target_os = "linux")))]
-    {
-        let _ = addr;
-        false
-    }
 }
 
 #[cfg(windows)]
@@ -209,8 +204,6 @@ pub fn is_dark_theme() -> bool {
         _ => crate::platform::windows::is_system_dark_theme(),
         #[cfg(target_os = "linux")]
         _ => crate::platform::linux::is_system_dark_theme(),
-        #[cfg(not(any(windows, target_os = "linux")))]
-        _ => false,
     }
 }
 

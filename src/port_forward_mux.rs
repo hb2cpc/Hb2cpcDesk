@@ -413,10 +413,8 @@ pub async fn run_channel<R, W>(
     log::debug!("port forward channel {} ended: {:?} / {:?}", id, first, second);
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub use tunnel::{Claim, Tunnel};
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 mod tunnel {
     use super::*;
     use crate::client::Interface;
@@ -1135,7 +1133,6 @@ mod tests {
         });
     }
 
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     mod tunnel {
         use super::*;
         use crate::port_forward_mux::{tunnel::{TunnelHandle, MAX_REPORTED_OPEN_ERRORS}, Claim, Tunnel};

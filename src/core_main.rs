@@ -1,11 +1,9 @@
-#[cfg(any(target_os = "windows", target_os = "macos"))]
+#[cfg(target_os = "windows")]
 use crate::client::translate;
 #[cfg(not(debug_assertions))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::platform::breakdown_callback;
 use base::config::keys;
 #[cfg(not(debug_assertions))]
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use base::platform::register_breakdown_handler;
 use hbb_common::{config, log};
 #[cfg(windows)]
@@ -28,7 +26,6 @@ macro_rules! my_println{
 /// [Note]
 /// If it returns [`None`], then the process will terminate, and flutter gui will not be started.
 /// If it returns [`Some`], then the process will continue, and flutter gui will be started.
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn core_main() -> Option<Vec<String>> {
     if !crate::common::global_init() {
         return None;
@@ -58,20 +55,6 @@ pub fn core_main() -> Option<Vec<String>> {
         if i == 0 {
             arg_exe = arg;
         } else if i > 0 {
-            #[cfg(feature = "flutter")]
-            if [
-                "--connect",
-                "--play",
-                "--file-transfer",
-                "--view-camera",
-                "--port-forward",
-                "--terminal",
-                "--rdp",
-            ]
-            .contains(&arg.as_str())
-            {
-                _is_flutter_invoke_new_connection = true;
-            }
             if arg == "--elevate" {
                 _is_elevate = true;
             } else if arg == "--run-as-system" {
@@ -90,7 +73,6 @@ pub fn core_main() -> Option<Vec<String>> {
         }
         i += 1;
     }
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
     if args.is_empty() {
         #[cfg(target_os = "linux")]
         let should_check_start_tray = crate::check_process("--server", false);
@@ -107,28 +89,10 @@ pub fn core_main() -> Option<Vec<String>> {
         }
     }
     #[cfg(not(debug_assertions))]
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     register_breakdown_handler(breakdown_callback);
-    #[cfg(target_os = "linux")]
-    #[cfg(feature = "flutter")]
-    {
-        let (k, v) = ("LIBGL_ALWAYS_SOFTWARE", "1");
-        if config::option2bool(
-            "allow-always-software-render",
-            &config::Config::get_option("allow-always-software-render"),
-        ) {
-            std::env::set_var(k, v);
-        } else {
-            std::env::remove_var(k);
-        }
-    }
     #[cfg(windows)]
     if args.contains(&"--connect".to_string()) || args.contains(&"--view-camera".to_string()) {
         base::platform::windows::start_cpu_performance_monitor();
-    }
-    #[cfg(feature = "flutter")]
-    if _is_flutter_invoke_new_connection {
-        return core_main_invoke_new_connection(std::env::args());
     }
     let click_setup = cfg!(windows) && args.is_empty() && crate::common::is_setup(&arg_exe);
     if click_setup && !config::is_disable_installation() {
@@ -186,12 +150,6 @@ pub fn core_main() -> Option<Vec<String>> {
         return None;
     }
 
-    // linux uni (url) go here.
-    #[cfg(all(target_os = "linux", feature = "flutter"))]
-    if args.len() > 0 && args[0].starts_with(&crate::get_uri_prefix()) {
-        return try_send_by_dbus(args[0].clone());
-    }
-
     #[cfg(windows)]
     if !crate::platform::is_installed()
         && args.is_empty()
@@ -214,10 +172,6 @@ pub fn core_main() -> Option<Vec<String>> {
         return None;
     }
     if args.is_empty() || crate::common::is_empty_uni_link(&args[0]) {
-        #[cfg(target_os = "macos")]
-        {
-            crate::platform::macos::try_remove_temp_update_dir(None);
-        }
 
         #[cfg(windows)]
         {
@@ -240,7 +194,7 @@ pub fn core_main() -> Option<Vec<String>> {
             crate::platform::windows::start_personal_portable_tray();
         }
     } else {
-        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        #[cfg(target_os = "linux")]
         // Root CLI management commands must talk to the user `--server` main IPC.
         // Example: `sudo rustdesk --option custom-rendezvous-server` should query the
         // user's IPC instead of root's `/tmp/<app>-0/ipc`; `connect()` still limits this
@@ -370,42 +324,6 @@ pub fn core_main() -> Option<Vec<String>> {
                 return None;
             }
         }
-        #[cfg(target_os = "macos")]
-        {
-            use crate::platform;
-            if args[0] == "--update" {
-                if args.len() > 1 && args[1].ends_with(".dmg") {
-                    // Version check is unnecessary unless downgrading to an older version
-                    // that lacks "update dmg" support. This is a special case since we cannot
-                    // detect the version before extracting the DMG, so we skip the check.
-                    let dmg_path = &args[1];
-                    println!("Updating from DMG: {}", dmg_path);
-                    match platform::update_from_dmg(dmg_path) {
-                        Ok(_) => {
-                            println!("Update process from DMG started successfully.");
-                            // The new process will handle the rest. We can exit.
-                        }
-                        Err(err) => {
-                            eprintln!("Failed to start update from DMG: {}", err);
-                        }
-                    }
-                } else {
-                    println!("Starting update process...");
-                    log::info!("Starting update process...");
-                    let _text = match platform::update_me() {
-                        Ok(_) => {
-                            println!("{}", translate("Updated successfully!".to_string()));
-                            log::info!("Updated successfully!");
-                        }
-                        Err(err) => {
-                            eprintln!("Update failed with error: {}", err);
-                            log::error!("Update failed with error: {err}");
-                        }
-                    };
-                }
-                return None;
-            }
-        }
         if args[0] == "--remove" {
             if args.len() == 2 {
                 // sleep a while so that process of removed exe exit
@@ -446,16 +364,8 @@ pub fn core_main() -> Option<Vec<String>> {
             }
             #[cfg(windows)]
             crate::privacy_mode::restore_reg_connectivity(true, false);
-            #[cfg(any(target_os = "linux", target_os = "windows"))]
             {
                 crate::start_server(true, false);
-            }
-            #[cfg(target_os = "macos")]
-            {
-                let handler = std::thread::spawn(move || crate::start_server(true, false));
-                crate::tray::start_tray();
-                // prevent server exit when encountering errors from tray
-                hbb_common::allow_err!(handler.join());
             }
             return None;
         } else if args[0] == "--import-config" {
@@ -497,18 +407,6 @@ pub fn core_main() -> Option<Vec<String>> {
             if config::Config::is_disable_unlock_pin() {
                 println!("Unlock PIN is disabled!");
                 return None;
-            }
-            #[cfg(feature = "flutter")]
-            if args.len() == 2 {
-                if crate::platform::is_installed() && is_root() {
-                    if let Err(err) = crate::ipc::set_unlock_pin(args[1].to_owned(), false) {
-                        println!("{err}");
-                    } else {
-                        println!("Done!");
-                    }
-                } else {
-                    println!("Installation and administrative privileges required!");
-                }
             }
             return None;
         } else if args[0] == "--get-id" {
@@ -753,7 +651,6 @@ pub fn core_main() -> Option<Vec<String>> {
             // meanwhile, return true to call flutter window to show control panel
             crate::ui_interface::start_option_status_sync();
         } else if args[0] == "--whiteboard" {
-            #[cfg(not(any(target_os = "android", target_os = "ios")))]
             {
                 crate::whiteboard::run();
             }
@@ -771,10 +668,6 @@ pub fn core_main() -> Option<Vec<String>> {
     if matches!(args.first().map(String::as_str), Some("--port-forward" | "--view-camera" | "--terminal")) {
         return None;
     }
-    //_async_logger_holder.map(|x| x.flush());
-    #[cfg(feature = "flutter")]
-    return Some(flutter_args);
-    #[cfg(not(feature = "flutter"))]
     return Some(args);
 }
 
@@ -804,107 +697,6 @@ fn import_config(path: &str) {
     }
 }
 
-/// invoke a new connection
-///
-/// [Note]
-/// this is for invoke new connection from dbus.
-/// If it returns [`None`], then the process will terminate, and flutter gui will not be started.
-/// If it returns [`Some`], then the process will continue, and flutter gui will be started.
-#[cfg(feature = "flutter")]
-fn core_main_invoke_new_connection(mut args: std::env::Args) -> Option<Vec<String>> {
-    let mut authority = None;
-    let mut id = None;
-    let mut param_array = vec![];
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--connect" | "--play" | "--file-transfer" | "--view-camera" | "--port-forward"
-            | "--terminal" | "--rdp" => {
-                authority = Some((&arg.to_string()[2..]).to_owned());
-                id = args.next();
-            }
-            "--password" => {
-                if let Some(password) = args.next() {
-                    param_array.push(format!("password={password}"));
-                }
-            }
-            "--relay" => {
-                param_array.push(format!("relay=true"));
-            }
-            // inner
-            "--switch_uuid" => {
-                if let Some(switch_uuid) = args.next() {
-                    param_array.push(format!("switch_uuid={switch_uuid}"));
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut uni_links = Default::default();
-    if let Some(authority) = authority {
-        if let Some(mut id) = id {
-            let app_name = crate::get_app_name();
-            let ext = format!(".{}", app_name.to_lowercase());
-            if id.ends_with(&ext) {
-                id = id.replace(&ext, "");
-            }
-            let params = param_array.join("&");
-            let params_flag = if params.is_empty() { "" } else { "?" };
-            uni_links = format!(
-                "{}{}/{}{}{}",
-                crate::get_uri_prefix(),
-                authority,
-                id,
-                params_flag,
-                params
-            );
-        }
-    }
-    if uni_links.is_empty() {
-        return None;
-    }
-
-    #[cfg(target_os = "linux")]
-    return try_send_by_dbus(uni_links);
-
-    #[cfg(windows)]
-    {
-        use winapi::um::winuser::WM_USER;
-        let res = crate::platform::send_message_to_hnwd(
-            &crate::platform::FLUTTER_RUNNER_WIN32_WINDOW_CLASS,
-            &crate::get_app_name(),
-            (WM_USER + 2) as _, // referred from unilinks desktop pub
-            uni_links.as_str(),
-            false,
-        );
-        return if res { None } else { Some(Vec::new()) };
-    }
-    #[cfg(target_os = "macos")]
-    {
-        return if let Err(_) = crate::ipc::send_url_scheme(uni_links) {
-            Some(Vec::new())
-        } else {
-            None
-        };
-    }
-}
-
-#[cfg(all(target_os = "linux", feature = "flutter"))]
-fn try_send_by_dbus(uni_links: String) -> Option<Vec<String>> {
-    use crate::dbus::invoke_new_connection;
-
-    match invoke_new_connection(uni_links) {
-        Ok(()) => {
-            return None;
-        }
-        Err(err) => {
-            log::error!("{}", err.as_ref());
-            // return Some to invoke this url by self
-            return Some(Vec::new());
-        }
-    }
-}
-
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn is_root() -> bool {
     #[cfg(windows)]
     {
@@ -915,7 +707,7 @@ fn is_root() -> bool {
     crate::platform::is_root()
 }
 
-#[cfg(any(target_os = "linux", target_os = "macos", test))]
+#[cfg(any(target_os = "linux", test))]
 fn is_user_main_ipc_scope_cli_command(args: &[String]) -> bool {
     matches!(
         args.first().map(String::as_str),

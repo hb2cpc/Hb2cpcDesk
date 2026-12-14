@@ -1,9 +1,6 @@
 use std::sync::{Arc, Mutex, RwLock};
 
-#[cfg(any(
-    target_os = "windows",
-    all(target_os = "macos", feature = "unix-file-copy-paste")
-))]
+#[cfg(target_os = "windows")]
 use hbb_common::ResultType;
 #[cfg(any(target_os = "windows", feature = "unix-file-copy-paste"))]
 use hbb_common::{allow_err, log};
@@ -17,16 +14,10 @@ use hbb_common::{
 use serde_derive::{Deserialize, Serialize};
 use thiserror::Error;
 
-#[cfg(any(
-    target_os = "windows",
-    all(target_os = "macos", feature = "unix-file-copy-paste")
-))]
+#[cfg(target_os = "windows")]
 pub mod context_send;
 pub mod platform;
-#[cfg(any(
-    target_os = "windows",
-    all(target_os = "macos", feature = "unix-file-copy-paste")
-))]
+#[cfg(target_os = "windows")]
 pub use context_send::*;
 
 #[cfg(target_os = "windows")]
@@ -36,10 +27,7 @@ const ERR_CODE_INVALID_PARAMETER: u32 = 0x00000002;
 #[cfg(target_os = "windows")]
 const ERR_CODE_SEND_MSG: u32 = 0x00000003;
 
-#[cfg(any(
-    target_os = "windows",
-    all(target_os = "macos", feature = "unix-file-copy-paste")
-))]
+#[cfg(target_os = "windows")]
 pub(crate) use platform::create_cliprdr_context;
 
 pub struct ProgressPercent {

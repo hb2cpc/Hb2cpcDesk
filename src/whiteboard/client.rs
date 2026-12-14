@@ -162,7 +162,7 @@ async fn start_whiteboard_() -> ResultType<()> {
         if crate::platform::is_root() {
             let mut res = Ok(None);
             for _ in 0..10 {
-                #[cfg(not(any(target_os = "linux")))]
+                #[cfg(not(target_os = "linux"))]
                 {
                     log::debug!("Start whiteboard");
                     res = crate::platform::run_as_user(args.clone());

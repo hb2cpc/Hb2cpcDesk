@@ -116,11 +116,7 @@ pub const LANGS: &[(&str, &str)] = &[
 ];
 
 pub(crate) fn cjk_ui_unavailable() -> bool {
-    cfg!(all(
-        target_os = "linux",
-        target_arch = "aarch64",
-        feature = "flutter"
-    ))
+    false
 }
 
 pub(crate) fn is_cjk_lang(lang_or_locale: &str) -> bool {
@@ -179,7 +175,6 @@ fn resolve_lang(saved_lang: &str, locale: &str, cjk_fallback: bool) -> String {
     }
 }
 
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub fn translate(name: String) -> String {
     let locale = sys_locale::get_locale().unwrap_or_default();
     translate_locale(name, &locale)

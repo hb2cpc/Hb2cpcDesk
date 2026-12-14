@@ -7,8 +7,6 @@ use std::{
 
 #[cfg(feature = "hwcodec")]
 use crate::hwcodec::*;
-#[cfg(feature = "mediacodec")]
-use crate::mediacodec::{MediaCodecDecoder, H264_DECODER_SUPPORT, H265_DECODER_SUPPORT};
 #[cfg(feature = "vram")]
 use crate::vram::*;
 use crate::{
@@ -22,12 +20,7 @@ use base::message_proto::{
     supported_decoding::PreferCodec, video_frame, Chroma, CodecAbility, EncodedVideoFrames,
     SupportedDecoding, SupportedEncoding, VideoFrame,
 };
-#[cfg(any(
-    feature = "hwcodec",
-    feature = "mediacodec",
-    feature = "vram",
-    target_os = "windows"
-))]
+#[cfg(any(feature = "hwcodec", feature = "vram", target_os = "windows"))]
 use hbb_common::config::option2bool;
 use hbb_common::{
     anyhow::anyhow,
@@ -112,10 +105,6 @@ pub struct Decoder {
     h264_vram: Option<VRamDecoder>,
     #[cfg(feature = "vram")]
     h265_vram: Option<VRamDecoder>,
-    #[cfg(feature = "mediacodec")]
-    h264_media_codec: MediaCodecDecoder,
-    #[cfg(feature = "mediacodec")]
-    h265_media_codec: MediaCodecDecoder,
     format: CodecFormat,
     valid: bool,
     #[cfg(feature = "hwcodec")]
@@ -470,21 +459,6 @@ impl Decoder {
                 0
             };
         }
-        #[cfg(feature = "mediacodec")]
-        if enable_hwcodec_option() {
-            decoding.ability_h264 =
-                if H264_DECODER_SUPPORT.load(std::sync::atomic::Ordering::SeqCst) {
-                    1
-                } else {
-                    0
-                };
-            decoding.ability_h265 =
-                if H265_DECODER_SUPPORT.load(std::sync::atomic::Ordering::SeqCst) {
-                    1
-                } else {
-                    0
-                };
-        }
         for unsupported in mark_unsupported {
             match unsupported {
                 CodecFormat::VP8 => decoding.ability_vp8 = 0,
@@ -505,8 +479,6 @@ impl Decoder {
         let (mut h264_ram, mut h265_ram) = (None, None);
         #[cfg(feature = "vram")]
         let (mut h264_vram, mut h265_vram) = (None, None);
-        #[cfg(feature = "mediacodec")]
-        let (mut h264_media_codec, mut h265_media_codec) = (None, None);
         let mut valid = false;
 
         match format {
@@ -552,14 +524,6 @@ impl Decoder {
                     }
                     valid = h264_ram.is_some();
                 }
-                #[cfg(feature = "mediacodec")]
-                if !valid && enable_hwcodec_option() {
-                    h264_media_codec = MediaCodecDecoder::new(format);
-                    if h264_media_codec.is_none() {
-                        log::error!("create H264 media codec decoder failed");
-                    }
-                    valid = h264_media_codec.is_some();
-                }
             }
             CodecFormat::H265 => {
                 #[cfg(feature = "vram")]
@@ -577,14 +541,6 @@ impl Decoder {
                         Err(e) => log::error!("create H265 ram decoder failed: {}", e),
                     }
                     valid = h265_ram.is_some();
-                }
-                #[cfg(feature = "mediacodec")]
-                if !valid && enable_hwcodec_option() {
-                    h265_media_codec = MediaCodecDecoder::new(format);
-                    if h265_media_codec.is_none() {
-                        log::error!("create H265 media codec decoder failed");
-                    }
-                    valid = h265_media_codec.is_some();
                 }
             }
             CodecFormat::Unknown => {
@@ -608,10 +564,6 @@ impl Decoder {
             h264_vram,
             #[cfg(feature = "vram")]
             h265_vram,
-            #[cfg(feature = "mediacodec")]
-            h264_media_codec,
-            #[cfg(feature = "mediacodec")]
-            h265_media_codec,
             format,
             valid,
             #[cfg(feature = "hwcodec")]
@@ -685,24 +637,6 @@ impl Decoder {
                     return Decoder::handle_hwram_video_frame(decoder, h265s, rgb, &mut self.i420);
                 }
                 Err(anyhow!("don't support h265!"))
-            }
-            #[cfg(feature = "mediacodec")]
-            video_frame::Union::H264s(h264s) => {
-                *chroma = Some(Chroma::I420);
-                if let Some(decoder) = &mut self.h264_media_codec {
-                    Decoder::handle_mediacodec_video_frame(decoder, h264s, rgb)
-                } else {
-                    Err(anyhow!("don't support h264!"))
-                }
-            }
-            #[cfg(feature = "mediacodec")]
-            video_frame::Union::H265s(h265s) => {
-                *chroma = Some(Chroma::I420);
-                if let Some(decoder) = &mut self.h265_media_codec {
-                    Decoder::handle_mediacodec_video_frame(decoder, h265s, rgb)
-                } else {
-                    Err(anyhow!("don't support h265!"))
-                }
             }
             _ => Err(anyhow!("unsupported video frame type!")),
         }
@@ -802,20 +736,6 @@ impl Decoder {
         return Ok(ret);
     }
 
-    // rgb [in/out] fmt and stride must be set in ImageRgb
-    #[cfg(feature = "mediacodec")]
-    fn handle_mediacodec_video_frame(
-        decoder: &mut MediaCodecDecoder,
-        frames: &EncodedVideoFrames,
-        rgb: &mut ImageRgb,
-    ) -> ResultType<bool> {
-        let mut ret = false;
-        for h264 in frames.frames.iter() {
-            return decoder.decode(&h264.data, rgb);
-        }
-        return Ok(false);
-    }
-
     fn preference(id: Option<&str>) -> (PreferCodec, Chroma) {
         let id = id.unwrap_or_default();
         if id.is_empty() {
@@ -847,11 +767,11 @@ impl Decoder {
     }
 }
 
-#[cfg(any(feature = "hwcodec", feature = "mediacodec"))]
+#[cfg(feature = "hwcodec")]
 pub fn enable_hwcodec_option() -> bool {
     use base::config::keys::OPTION_ENABLE_HWCODEC;
 
-    if !cfg!(target_os = "ios") {
+    if !false {
         return option2bool(
             OPTION_ENABLE_HWCODEC,
             &Config::get_option(OPTION_ENABLE_HWCODEC),
@@ -958,13 +878,6 @@ pub fn base_bitrate(width: u32, height: u32) -> u32 {
 
     let bitrate = (*preset_bitrate as f32 * (pixels as f32 / preset_pixels as f32)).round() as u32;
 
-    #[cfg(target_os = "android")]
-    {
-        let fix = crate::Display::fix_quality() as u32;
-        log::debug!("Android screen, fix quality:{}", fix);
-        bitrate * fix
-    }
-    #[cfg(not(target_os = "android"))]
     {
         bitrate
     }
@@ -1039,7 +952,6 @@ fn disable_av1() -> bool {
     std::mem::size_of::<usize>() == 4
 }
 
-#[cfg(not(target_os = "ios"))]
 pub fn test_av1() {
     use base::config::keys::OPTION_AV1_TEST;
     use hbb_common::rand::Rng;

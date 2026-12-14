@@ -9,10 +9,6 @@
       "host": false
     },
     {
-      "name": "cpu-features",
-      "platform": "android"
-    },
-    {
       "name": "libjpeg-turbo",
       "host": true
     },
@@ -91,9 +87,6 @@
     },
     "overlay-ports": [
       "./res/vcpkg"
-    ],
-    "overlay-triplets": [
-      "./res/vcpkg-triplets"
     ]
   },
   "overrides": [

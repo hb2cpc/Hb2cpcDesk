@@ -10,7 +10,7 @@ pub enum ConnectionRoute {
     SecureFallback,
 }
 
-#[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+#[cfg(feature = "personal-lite")]
 pub enum ConnectionDiagnostic {
     Starting,
     Established {
@@ -23,7 +23,7 @@ pub enum ConnectionDiagnostic {
     Ended,
 }
 
-#[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+#[cfg(feature = "personal-lite")]
 pub(super) fn failure_category(error: &str) -> &'static str {
     match error.strip_suffix(": Please try later").unwrap_or(error) {
         "ID does not exist" => "id",
@@ -51,7 +51,7 @@ impl ConnectionRoute {
         }
     }
 
-    #[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+    #[cfg(feature = "personal-lite")]
     pub(crate) fn code(self) -> &'static str {
         match self {
             Self::Address => "address",
@@ -83,7 +83,7 @@ mod tests {
         }
     }
 
-    #[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+    #[cfg(feature = "personal-lite")]
     #[test]
     fn connection_failure_reports_only_allowlisted_categories() {
         assert_eq!(

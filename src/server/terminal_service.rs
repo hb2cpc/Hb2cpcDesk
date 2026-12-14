@@ -134,26 +134,6 @@ fn get_default_shell() -> String {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn locale_value_is_utf8(value: &str) -> bool {
-    let value = value.to_ascii_uppercase();
-    value.contains("UTF-8") || value.contains("UTF8")
-}
-
-#[cfg(target_os = "macos")]
-fn should_force_process_utf8_ctype() -> bool {
-    if let Ok(value) = std::env::var("LC_ALL") {
-        return !locale_value_is_utf8(&value);
-    }
-    if let Ok(value) = std::env::var("LC_CTYPE") {
-        return !locale_value_is_utf8(&value);
-    }
-    if let Ok(value) = std::env::var("LANG") {
-        return !locale_value_is_utf8(&value);
-    }
-    true
-}
-
 pub fn is_service_specified_user(service_id: &str) -> Option<bool> {
     get_service(service_id).map(|s| s.lock().unwrap().is_specified_user)
 }
@@ -847,7 +827,6 @@ impl TerminalSession {
         //    The reader will get [13, 10] after dropping the `pty_pair`.
         // 3. macOS
         //    No stuck cases have been found so far, more testing is needed.
-        #[cfg(any(target_os = "windows", target_os = "linux"))]
         {
             self.pty_pair = None;
         }
@@ -1181,34 +1160,6 @@ impl TerminalServiceProxy {
 
         #[cfg(target_os = "windows")]
         configure_utf8_shell_command(&shell, &mut cmd);
-
-        // macOS-specific terminal configuration
-        // 1. Use login shell (-l) to load user's shell profile (~/.zprofile, ~/.bash_profile)
-        //    This ensures PATH includes Homebrew paths (/opt/homebrew/bin, /usr/local/bin)
-        // 2. Set TERM environment variable for proper terminal behavior
-        //    This fixes issues with control sequences (e.g., Delete/Backspace keys)
-        //    macOS terminfo uses hex naming: '78' = 'x' for xterm entries
-        // Note: For Linux, `TERM` is set in src/platform/linux.rs try_start_server_()
-        #[cfg(target_os = "macos")]
-        {
-            // Start as login shell to load user environment (PATH, etc.)
-            cmd.arg("-l");
-            log::debug!("Added -l flag for macOS login shell");
-
-            let term = if std::path::Path::new("/usr/share/terminfo/78/xterm-256color").exists() {
-                "xterm-256color"
-            } else {
-                "xterm"
-            };
-            cmd.env("TERM", term);
-            log::debug!("Set TERM={} for macOS PTY", term);
-
-            if should_force_process_utf8_ctype() {
-                cmd.env_remove("LC_ALL");
-                cmd.env("LC_CTYPE", "en_US.UTF-8");
-                log::debug!("Set LC_CTYPE=en_US.UTF-8 for macOS PTY");
-            }
-        }
 
         // Note: On Windows with user_token, we use helper mode (handle_open_with_helper)
         // which is dispatched earlier in this function. This code path is only reached
