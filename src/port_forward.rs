@@ -17,6 +17,10 @@ use hbb_common::{
 use base::message_proto::*;
 
 fn run_rdp(port: u16, name: &str) {
+    #[cfg(target_os = "linux")]
+    if crate::platform::linux::run_rdp_client(port, name) {
+        return;
+    }
     std::process::Command::new("cmdkey")
         .arg("/delete:localhost")
         .output()

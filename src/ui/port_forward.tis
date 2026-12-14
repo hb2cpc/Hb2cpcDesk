@@ -75,3 +75,16 @@ function initializePortForward()
     $(#video-wrapper).style.set { visibility: "hidden", position: "absolute" };
     $(#file-transfer-wrapper).style.set { display: "block" };
 }
+
+// An RDP tunnel minimizes itself once logged in, so an error that arrives later,
+// such as the peer refusing to reach its own RDP port, would go unseen.
+if (is_port_forward && handler.is_rdp()) {
+    var showPortForwardMsgbox = handler.msgbox;
+    handler.msgbox = function(type, title, text, link = "", hasRetry = false) {
+        if (type.indexOf("error") >= 0) {
+            if (text.indexOf("Failed to access remote") == 0) text = "rdp-unreachable-tip";
+            view.windowState = View.WINDOW_SHOWN;
+        }
+        showPortForwardMsgbox(type, title, text, link, hasRetry);
+    };
+}

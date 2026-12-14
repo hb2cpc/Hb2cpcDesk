@@ -986,8 +986,8 @@ class RecentPeerCard extends BasePeerCard {
     if (!isWeb) {
       menuItems.add(await _forceAlwaysRelayAction(peer.id));
     }
-    if (isWindows && peer.platform == kPeerPlatformWindows) {
-      if (!isPersonalMode) menuItems.add(_rdpAction(context, peer.id));
+    if (_rdpSupported(peer)) {
+      menuItems.add(_rdpAction(context, peer.id));
     }
     if (isWindows) {
       menuItems.add(_createShortCutAction(peer.id));
@@ -1049,8 +1049,8 @@ class FavoritePeerCard extends BasePeerCard {
     if (!isWeb) {
       menuItems.add(await _forceAlwaysRelayAction(peer.id));
     }
-    if (isWindows && peer.platform == kPeerPlatformWindows) {
-      if (!isPersonalMode) menuItems.add(_rdpAction(context, peer.id));
+    if (_rdpSupported(peer)) {
+      menuItems.add(_rdpAction(context, peer.id));
     }
     if (isWindows) {
       menuItems.add(_createShortCutAction(peer.id));
@@ -1111,8 +1111,8 @@ class DiscoveredPeerCard extends BasePeerCard {
     if (!isWeb) {
       menuItems.add(await _forceAlwaysRelayAction(peer.id));
     }
-    if (isWindows && peer.platform == kPeerPlatformWindows) {
-      if (!isPersonalMode) menuItems.add(_rdpAction(context, peer.id));
+    if (_rdpSupported(peer)) {
+      menuItems.add(_rdpAction(context, peer.id));
     }
     menuItems.add(_wolAction(peer.id));
     if (isWindows) {
@@ -1168,7 +1168,7 @@ class AddressBookPeerCard extends BasePeerCard {
     if (!isWeb) {
       menuItems.add(await _forceAlwaysRelayAction(peer.id));
     }
-    if (isWindows && peer.platform == kPeerPlatformWindows) {
+    if (_rdpSupported(peer)) {
       menuItems.add(_rdpAction(context, peer.id));
     }
     if (isWindows) {
@@ -1325,7 +1325,7 @@ class MyGroupPeerCard extends BasePeerCard {
     if (!isWeb) {
       menuItems.add(await _forceAlwaysRelayAction(peer.id));
     }
-    if (isWindows && peer.platform == kPeerPlatformWindows) {
+    if (_rdpSupported(peer)) {
       menuItems.add(_rdpAction(context, peer.id));
     }
     if (isWindows) {
@@ -1346,6 +1346,13 @@ class MyGroupPeerCard extends BasePeerCard {
   @override
   void _update() => gFFI.groupModel.pull();
 }
+
+bool _rdpSupported(Peer peer) =>
+    (isWindows && peer.platform == kPeerPlatformWindows) ||
+    (isPersonalMode &&
+        (isWindows || isLinux) &&
+        (peer.platform == kPeerPlatformWindows ||
+            peer.platform == kPeerPlatformLinux));
 
 void _rdpDialog(String id) async {
   final maxLength = bind.mainMaxEncryptLen();

@@ -22,10 +22,38 @@ pub fn permission_disabled(key: &str) -> bool {
 }
 
 pub fn check_session_type(conn_type: ConnType) -> ResultType<()> {
-    if !matches!(conn_type, ConnType::DEFAULT_CONN | ConnType::FILE_TRANSFER) {
+    if !matches!(
+        conn_type,
+        ConnType::DEFAULT_CONN | ConnType::FILE_TRANSFER | ConnType::RDP
+    ) {
         bail!("Connection not allowed");
     }
     Ok(())
+}
+
+/// TCP tunneling stays off; a forward to this machine's own RDP listener is
+/// the one target let through. `addr` is the normalized login target.
+pub fn rdp_forward_allowed(addr: &str) -> bool {
+    #[cfg(windows)]
+    return addr == format!("localhost:{}", local_rdp_port());
+    // GNOME Remote Desktop: remote login listens on 3389, and desktop sharing
+    // moves to 3390 when remote login holds 3389.
+    #[cfg(target_os = "linux")]
+    return matches!(addr, "localhost:3389" | "localhost:3390");
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = addr;
+        false
+    }
+}
+
+#[cfg(windows)]
+fn local_rdp_port() -> u32 {
+    use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
+    RegKey::predef(HKEY_LOCAL_MACHINE)
+        .open_subkey(r"SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp")
+        .and_then(|key| key.get_value::<u32, _>("PortNumber"))
+        .unwrap_or(3389)
 }
 
 pub fn init() {
@@ -288,14 +316,14 @@ mod tests {
     }
 
     #[test]
-    fn personal_client_accepts_desktop_and_files_but_rejects_extra_sessions() {
+    fn personal_client_accepts_desktop_files_and_rdp_but_rejects_extra_sessions() {
         assert!(check_session_type(ConnType::DEFAULT_CONN).is_ok());
         assert!(check_session_type(ConnType::FILE_TRANSFER).is_ok());
+        assert!(check_session_type(ConnType::RDP).is_ok());
         for conn_type in [
             ConnType::VIEW_CAMERA,
             ConnType::TERMINAL,
             ConnType::PORT_FORWARD,
-            ConnType::RDP,
         ] {
             assert_eq!(
                 check_session_type(conn_type).unwrap_err().to_string(),
@@ -359,6 +387,15 @@ mod tests {
             LocalConfig::get_option(keys::OPTION_ALLOW_AUTO_RECORD_OUTGOING),
             "N"
         );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn personal_server_forwards_only_to_the_local_rdp_port() {
+        let rdp = format!("localhost:{}", local_rdp_port());
+        assert!(rdp_forward_allowed(&rdp));
+        assert!(!rdp_forward_allowed("localhost:445"));
+        assert!(!rdp_forward_allowed(&rdp.replace("localhost", "192.168.1.2")));
     }
 
     #[test]

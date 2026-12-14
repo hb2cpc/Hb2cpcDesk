@@ -764,7 +764,7 @@ pub fn core_main() -> Option<Vec<String>> {
         }
     }
     #[cfg(all(windows, feature = "personal-lite"))]
-    if matches!(args.first().map(String::as_str), Some("--rdp" | "--port-forward" | "--view-camera" | "--terminal")) {
+    if matches!(args.first().map(String::as_str), Some("--port-forward" | "--view-camera" | "--terminal")) {
         return None;
     }
     //_async_logger_holder.map(|x| x.flush());

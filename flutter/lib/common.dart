@@ -2537,7 +2537,7 @@ connectMainDesktop(String id,
     String? password,
     String? connToken,
     bool? isSharedPassword}) async {
-  if (isPersonalMode && (isViewCamera || isTerminal || isTcpTunneling || isRDP)) {
+  if (isPersonalMode && (isViewCamera || isTerminal || isTcpTunneling)) {
     showToast(translate('Connection not allowed'));
     return;
   }

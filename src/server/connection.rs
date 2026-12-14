@@ -2374,6 +2374,10 @@ impl Connection {
             return;
         };
         mux.handle(ch, || {
+            #[cfg(feature = "personal")]
+            if crate::personal::rdp_forward_allowed(&self.port_forward_address) {
+                return true;
+            }
             Self::permission(keys::OPTION_ENABLE_TUNNEL, &self.control_permissions)
         });
     }
@@ -2924,7 +2928,15 @@ impl Connection {
                     self.terminal_service_id = terminal.service_id;
                 }
                 Some(login_request::Union::PortForward(mut pf)) => {
-                    if !Self::permission(keys::OPTION_ENABLE_TUNNEL, &self.control_permissions) {
+                    #[cfg(feature = "personal")]
+                    let rdp_allowed = crate::personal::rdp_forward_allowed(
+                        &Self::normalize_port_forward_target(&mut pf.clone()).0,
+                    );
+                    #[cfg(not(feature = "personal"))]
+                    let rdp_allowed = false;
+                    if !rdp_allowed
+                        && !Self::permission(keys::OPTION_ENABLE_TUNNEL, &self.control_permissions)
+                    {
                         self.send_login_error("No permission of IP tunneling").await;
                         sleep(1.).await;
                         return false;
