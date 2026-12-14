@@ -308,6 +308,8 @@ impl UI {
     fn is_system_dark_theme(&self) -> bool {
         #[cfg(all(windows, feature = "personal-lite"))]
         return crate::platform::windows::is_system_dark_theme();
+        #[cfg(all(target_os = "linux", feature = "personal-lite"))]
+        return crate::platform::linux::is_system_dark_theme();
         #[allow(unreachable_code)]
         false
     }

@@ -162,7 +162,9 @@ pub fn is_dark_theme() -> bool {
         "light" => false,
         #[cfg(windows)]
         _ => crate::platform::windows::is_system_dark_theme(),
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        _ => crate::platform::linux::is_system_dark_theme(),
+        #[cfg(not(any(windows, target_os = "linux")))]
         _ => false,
     }
 }

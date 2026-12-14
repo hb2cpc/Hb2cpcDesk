@@ -905,6 +905,11 @@ fn try_start_server_(desktop: Option<&Desktop>) -> ResultType<Option<Child>> {
                     ));
                 }
             }
+            if let Ok(rust_log) = std::env::var("RUST_LOG") {
+                if !rust_log.is_empty() {
+                    envs.push(("RUST_LOG", rust_log));
+                }
+            }
             envs.push((
                 "TERM",
                 get_cur_term(&desktop.uid).unwrap_or_else(|| suggest_best_term()),
@@ -2962,4 +2967,65 @@ pub fn has_gnome_shortcuts_inhibitor_permission() -> bool {
             false
         }
     }
+}
+
+#[cfg(feature = "personal-lite")]
+pub fn is_system_dark_theme() -> bool {
+    let gsettings = |key: &str| {
+        std::process::Command::new("gsettings")
+            .args(["get", "org.gnome.desktop.interface", key])
+            .output()
+            .map(|out| String::from_utf8_lossy(&out.stdout).to_lowercase())
+            .unwrap_or_default()
+    };
+    gsettings("color-scheme").contains("prefer-dark") || gsettings("gtk-theme").contains("dark")
+}
+
+// Sciter cannot move, size or drag its windows on a native Wayland surface, so the
+// incoming-connection card lands mid-screen at the wrong size. Run it on XWayland.
+#[cfg(feature = "personal-lite")]
+pub fn prefer_x11_for_personal_ui() {
+    let wayland = std::env::var("XDG_SESSION_TYPE").map_or(false, |t| t == "wayland")
+        || std::env::var_os("WAYLAND_DISPLAY").is_some();
+    if wayland
+        && std::env::var_os("DISPLAY").is_some()
+        && std::env::var_os("GDK_BACKEND").is_none()
+    {
+        std::env::set_var("GDK_BACKEND", "x11");
+    }
+}
+
+/// Opens an RDP client on the local end of an RDP tunnel. Remmina ships with
+/// Ubuntu; FreeRDP is the fallback. Returns false when neither could start.
+pub fn run_rdp_client(port: u16, name: &str) -> bool {
+    use std::process::Command;
+    let username = std::env::var("rdp_username").unwrap_or_default();
+    if let Ok(mut uri) = url::Url::parse(&format!("rdp://localhost:{}", port)) {
+        if !username.is_empty() && uri.set_username(&username).is_err() {
+            log::warn!("RDP username cannot go in a Remmina URI");
+        }
+        match Command::new("remmina").arg("-c").arg(uri.as_str()).spawn() {
+            Ok(_) => return true,
+            Err(err) => log::info!("Remmina not started: {}", err),
+        }
+    }
+    let password = std::env::var("rdp_password").unwrap_or_default();
+    for client in ["xfreerdp3", "sdl-freerdp3", "xfreerdp", "sdl-freerdp"] {
+        let mut cmd = Command::new(client);
+        cmd.arg(format!("/v:localhost:{}", port))
+            .arg(format!("/title:{}", name))
+            .arg("/cert:tofu")
+            .arg("/dynamic-resolution");
+        if !username.is_empty() {
+            cmd.arg(format!("/u:{}", username));
+        }
+        if !password.is_empty() {
+            cmd.arg(format!("/p:{}", password));
+        }
+        if cmd.spawn().is_ok() {
+            return true;
+        }
+    }
+    log::warn!("No RDP client found; install Remmina or FreeRDP");
+    false
 }

@@ -36,6 +36,8 @@ pub fn core_main() -> Option<Vec<String>> {
     crate::load_custom_client();
     #[cfg(feature = "personal")]
     crate::personal::init();
+    #[cfg(all(target_os = "linux", feature = "personal-lite"))]
+    crate::platform::linux::prefer_x11_for_personal_ui();
     #[cfg(all(windows, feature = "personal-lite"))]
     crate::pe_host::init();
     #[cfg(windows)]
