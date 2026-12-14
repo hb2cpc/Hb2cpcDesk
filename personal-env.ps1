@@ -1,5 +1,5 @@
 $toolsRoot = Join-Path $PSScriptRoot 'build/personal-tools'
-$env:PATH = "$toolsRoot/flutter/bin;$toolsRoot/rust-tools/bin;$toolsRoot/python/Scripts;$env:PATH"
+$env:PATH = "$toolsRoot/python/Scripts;$env:PATH"
 $env:LIBCLANG_PATH = Join-Path $toolsRoot 'llvm/bin'
 $env:VCPKG_ROOT = Join-Path $toolsRoot 'vcpkg'
 $env:VCPKG_DEFAULT_TRIPLET = 'x64-windows-static'
@@ -8,6 +8,4 @@ $env:VCPKG_VISUAL_STUDIO_PATH = 'C:\Program Files (x86)\Microsoft Visual Studio\
 $env:VCPKG_MAX_CONCURRENCY = '8'
 $env:CARGO_HOME = Join-Path ([Environment]::GetFolderPath('UserProfile')) '.cargo'
 $env:CARGO_BUILD_JOBS = '8'
-$env:PUB_CACHE = Join-Path $toolsRoot 'pub-cache'
 $env:APPDATA = Join-Path $toolsRoot 'profile'
-$env:FLUTTER_SUPPRESS_ANALYTICS = 'true'
