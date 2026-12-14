@@ -1071,10 +1071,6 @@ div.personal-field-button:hover svg.personal-svg {
     z-index: 1;
 }
 
-.personal-shell .personal-reordering > div.remote-session-list:not(.dragging) {
-    transition: background-color ease 160ms, transform ease-out 140ms;
-}
-
 .personal-shell div.remote-session-link.personal-drop-target {
     background: color(soft);
 }

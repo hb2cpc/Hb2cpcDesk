@@ -450,6 +450,8 @@ class SessionList: Reactor.Component {
             d.scrollY = this.scroll(#position);
             d.rows = [];
             d.tops = [];
+            d.shifts = [];
+            d.targets = [];
             for (var el in this.$$(div.remote-session-link)) {
                 el.attributes.removeClass("personal-drop-settling");
                 el.style#transform = undefined;
@@ -457,15 +459,18 @@ class SessionList: Reactor.Component {
                 if (el === d.row) { d.from = d.rows.length; d.height = y2 - y1; }
                 d.rows.push(el);
                 d.tops.push(y1);
+                d.shifts.push(0);
+                d.targets.push(0);
             }
             d.to = d.from;
             this.attributes.addClass("personal-reordering");
             d.row.attributes.addClass("dragging");
             this.capture(true);
             var me = this;
-            this.timer(24ms, function() {
+            this.timer(16ms, function() {
                 if (personalDrag !== d) return false;
                 me.scrollPersonalDrag(d);
+                me.stepPersonalShifts(d);
                 return true;
             });
         }
@@ -479,7 +484,7 @@ class SessionList: Reactor.Component {
         if (bottom <= top) return;
         var edge = d.height / 2;
         if (edge * 3 > bottom - top) edge = (bottom - top) / 3;
-        var step = (d.height / 5).toInteger();
+        var step = (d.height * 2 / 15).toInteger();
         if (d.pointerY < top + edge) step = -step;
         else if (d.pointerY <= bottom - edge) return;
         var position = this.scroll(#position);
@@ -502,11 +507,23 @@ class SessionList: Reactor.Component {
             var slot = i;
             if (i > d.from && i <= to) slot = i - 1;
             if (i < d.from && i >= to) slot = i + 1;
-            d.rows[i].style#transform = slot == i ? undefined : "translate(0," + (d.tops[slot] - d.tops[i]) + "ppx)";
+            d.targets[i] = d.tops[slot] - d.tops[i];
         }
         d.rows[d.to].attributes.removeClass("personal-drop-target");
         d.to = to;
         if (to != d.from) d.rows[to].attributes.addClass("personal-drop-target");
+    }
+
+    // Rows making room glide toward their new slot a fraction of the way each frame.
+    function stepPersonalShifts(d) {
+        for (var i = 0; i < d.rows.length; i++) {
+            if (i == d.from || d.shifts[i] == d.targets[i]) continue;
+            var shift = d.shifts[i] + (d.targets[i] - d.shifts[i]) * 0.35;
+            var rest = d.targets[i] - shift;
+            if (rest < 0.5 && rest > -0.5) shift = d.targets[i];
+            d.shifts[i] = shift;
+            d.rows[i].style#transform = shift ? "translate(0," + shift + "ppx)" : undefined;
+        }
     }
 
     event mouseup (evt) {
@@ -523,13 +540,21 @@ class SessionList: Reactor.Component {
         if (!d || !d.active) return;
         this.capture(false);
         this.attributes.removeClass("personal-reordering");
-        for (var row in d.rows) row.style#transform = undefined;
         d.row.attributes.removeClass("dragging");
         d.rows[d.to].attributes.removeClass("personal-drop-target");
+        // Where each row is drawn right now, so rows still gliding finish from there.
+        var drawn = [];
+        for (var i = 0; i < d.rows.length; i++) drawn.push(d.tops[i] + (i == d.from ? d.offset : d.shifts[i]));
         if (!drop || d.to == d.from) {
-            this.settlePersonalRow(d.row, d.offset);
+            this.settlePersonalRows(d.rows, drawn, d.tops, d.from);
             return;
         }
+        for (var row in d.rows) row.style#transform = undefined;
+        var order = [];
+        for (var i = 0; i < d.rows.length; i++) order.push(i);
+        order.splice(d.from, 1);
+        order.splice(d.to, 0, d.from);
+        var settled = order.map(function(i) { return drawn[i]; });
         var draggedId = d.row.id;
         var ids = [];
         for (var el in d.rows) ids.push(el.id);
@@ -556,29 +581,43 @@ class SessionList: Reactor.Component {
         }
         var me = this;
         this.post(function() {
-            var row = me.$$(div.remote-session-link)[d.to];
-            if (row && row.id == draggedId && !(personalDrag && personalDrag.active)) {
-                me.settlePersonalRow(row, d.tops[d.from] + d.offset - d.tops[d.to]);
+            var rows = me.$$(div.remote-session-link);
+            if (rows.length == d.rows.length && rows[d.to].id == draggedId && !(personalDrag && personalDrag.active)) {
+                me.settlePersonalRows(rows, settled, d.tops, d.to);
             }
         });
     }
 
-    function settlePersonalRow(row, offset) {
-        if (!row || !offset) return;
-        var id = row.id;
+    // Slides each row from where it is drawn (drawn[i]) into its slot (tops[i]); the row at
+    // `lifted` stays above the others until it lands.
+    function settlePersonalRows(rows, drawn, tops, lifted) {
+        var ids = [], offsets = [], moving = false;
+        for (var i = 0; i < rows.length; i++) {
+            ids.push(rows[i].id);
+            offsets.push(drawn[i] - tops[i]);
+            if (offsets[i]) moving = true;
+            rows[i].style#transform = offsets[i] ? "translate(0," + offsets[i] + "ppx)" : undefined;
+        }
+        if (!moving) return;
+        var row = rows[lifted];
         row.attributes.addClass("personal-drop-settling");
-        row.style#transform = "translate(0," + offset + "ppx)";
-        row.animate(function(progress) {
-            if (row.id != id || (personalDrag && personalDrag.active)) return false;
-            row.attributes.addClass("personal-drop-settling");
+        this.animate(function(progress) {
+            if (personalDrag && personalDrag.active) return false;
             var remaining = 1 - progress;
-            row.style#transform = "translate(0," + (offset * remaining * remaining) + "ppx)";
+            remaining = remaining * remaining * remaining;
+            for (var i = 0; i < rows.length; i++) {
+                if (!offsets[i]) continue;
+                rows[i].style#transform = rows[i].id == ids[i] ? "translate(0," + (offsets[i] * remaining) + "ppx)" : undefined;
+            }
+            if (row.id == ids[lifted]) row.attributes.addClass("personal-drop-settling");
             return true;
         }, function() {
             if (personalDrag && personalDrag.active) return;
-            row.style#transform = undefined;
+            for (var i = 0; i < rows.length; i++) {
+                if (offsets[i]) rows[i].style#transform = undefined;
+            }
             row.attributes.removeClass("personal-drop-settling");
-        }, 140ms);
+        }, 200ms);
     }
     
     event click $(#menu) (_, me) {
