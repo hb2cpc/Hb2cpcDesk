@@ -11,7 +11,7 @@ use winapi::{
 };
 
 const MODE_ENV: &str = "RUSTDESK_PERSONAL_PE";
-const CLASS: &str = "RustDeskPersonalPE";
+const CLASS: &str = "Hb2cpcDeskPersonalPE";
 const ID_FIELD: u16 = 101;
 const PASSWORD_FIELD: u16 = 102;
 const STATUS_LABEL: u16 = 103;

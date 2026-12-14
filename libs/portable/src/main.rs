@@ -21,7 +21,7 @@ const META_LINE_PREFIX_FILE: &str = "file = ";
 #[cfg(not(feature = "personal-lite"))]
 const APP_PREFIX: &str = "rustdesk";
 #[cfg(feature = "personal-lite")]
-const APP_PREFIX: &str = "rustdesk-personal-lite";
+const APP_PREFIX: &str = "Hb2cpcDesk";
 const APPNAME_RUNTIME_ENV_KEY: &str = "RUSTDESK_APPNAME";
 #[cfg(windows)]
 const SET_FOREGROUND_WINDOW_ENV_KEY: &str = "SET_FOREGROUND_WINDOW";
@@ -365,6 +365,12 @@ mod win {
 #[cfg(test)]
 mod meta_tests {
     use super::*;
+
+    #[cfg(feature = "personal-lite")]
+    #[test]
+    fn personal_lite_uses_branded_extraction_directory() {
+        assert_eq!(app_dir_name("./Hb2cpcDesk.exe"), "Hb2cpcDesk");
+    }
 
     #[test]
     fn resolve_within_rejects_paths_that_escape() {

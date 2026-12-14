@@ -1252,12 +1252,16 @@ pub fn portable_service_logon_helper_paths() -> Option<(PathBuf, PathBuf)> {
     // If users report redirected/non-standard LocalAppData issues, switch to:
     // `BaseDirs::new()?.data_local_dir()` for Known Folder-based resolution.
     let user_dir = hbb_common::directories_next::UserDirs::new()?;
+    #[cfg(feature = "personal-lite")]
+    let (folder, filename) = ("Hb2cpcDesk-sciter", "Hb2cpcDesk.exe");
+    #[cfg(not(feature = "personal-lite"))]
+    let (folder, filename) = ("rustdesk-sciter", "rustdesk.exe");
     let dir = user_dir
         .home_dir()
         .join("AppData")
         .join("Local")
-        .join("rustdesk-sciter");
-    let dst = dir.join("rustdesk.exe");
+        .join(folder);
+    let dst = dir.join(filename);
     Some((dir, dst))
 }
 

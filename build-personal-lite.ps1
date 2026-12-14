@@ -75,7 +75,9 @@ try {
     New-Item -ItemType Directory -Path $stage | Out-Null
     $bundle = Join-Path $stage 'bundle'
     New-Item -ItemType Directory -Path $bundle | Out-Null
-    Copy-Item -LiteralPath 'target/release-lite/rustdesk.exe', 'target/release/dylib_virtual_display.dll', 'LICENCE' -Destination $bundle
+    $entrypoint = 'Hb2cpcDesk.exe'
+    Copy-Item -LiteralPath 'target/release-lite/rustdesk.exe' -Destination (Join-Path $bundle $entrypoint)
+    Copy-Item -LiteralPath 'target/release/dylib_virtual_display.dll', 'LICENCE' -Destination $bundle
     Copy-Item -LiteralPath $sciter -Destination (Join-Path $bundle 'sciter.dll')
     Copy-Item -LiteralPath $sciterLicense -Destination (Join-Path $bundle 'Sciter-license.htm')
     Expand-Archive -LiteralPath $displayDriver -DestinationPath $bundle
@@ -87,7 +89,7 @@ try {
         $previousMetadata = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $metadata))
     }
     try {
-        Invoke-Checked python @('libs/portable/generate.py', '-f', $bundle, '-e', 'rustdesk.exe', '--package', $package)
+        Invoke-Checked python @('libs/portable/generate.py', '-f', $bundle, '-e', $entrypoint, '--package', $package)
         $timestamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
         Set-Content -LiteralPath $metadata -Value "timestamp = $timestamp" -Encoding ASCII
         Invoke-Checked cargo @('build', '--locked', '--profile', 'release-lite', '-p', 'rustdesk-portable-packer', '--features', 'personal-lite')
@@ -98,14 +100,14 @@ try {
             Remove-Item -LiteralPath $metadata
         }
     }
-    $portableExe = Join-Path $stage 'Hb2cpcDesk.exe'
+    $portableExe = Join-Path $stage $entrypoint
     Copy-Item -LiteralPath 'target/release-lite/rustdesk-portable-packer.exe' -Destination $portableExe
-    Invoke-Checked python @('check-personal-package.py', $bundle, $portableExe, $package)
+    Invoke-Checked python @('check-personal-package.py', $bundle, $portableExe, $package, '--entrypoint', $entrypoint)
     if ($StageOnly) {
         Write-Host "Staged EXE: $portableExe"
         return
     }
-    $currentExe = Join-Path $outputRoot 'Hb2cpcDesk.exe'
+    $currentExe = Join-Path $outputRoot $entrypoint
     Move-Item -LiteralPath $portableExe -Destination $currentExe -Force
     Get-ChildItem -LiteralPath $outputRoot -Directory |
         Where-Object { $_.Name -match '^\d{8}-\d{6}$' } |

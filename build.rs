@@ -45,7 +45,8 @@ fn build_manifest() {
         let mut res = winres::WindowsResource::new();
         #[cfg(feature = "personal-lite")]
         res.set("FileDescription", "Hb2cpcDesk")
-            .set("ProductName", "Hb2cpcDesk");
+            .set("ProductName", "Hb2cpcDesk")
+            .set("OriginalFilename", "Hb2cpcDesk.exe");
         res.set_icon(if cfg!(feature = "personal-lite") {
             "res/personal/icon.ico"
         } else {
