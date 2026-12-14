@@ -7,22 +7,28 @@ def strip(s): return re.sub(r'\s+\n', '\n', re.sub(r'\n\s+', '\n', s))
 
 common_css = open('src/ui/common.css').read()
 common_tis = open('src/ui/common.tis', encoding='UTF8').read()
+file_transfer_css = open('src/ui/file_transfer.css').read()
+file_transfer_tis = open('src/ui/file_transfer.tis').read()
+grid_tis = open('src/ui/grid.tis').read()
+msgbox_tis = open('src/ui/msgbox.tis').read()
+remote_css = open('src/ui/remote.css').read()
 
 index = open('src/ui/index.html').read() \
     .replace('@import url(index.css);', open('src/ui/index.css').read()) \
     .replace('include "index.tis";', open('src/ui/index.tis').read()) \
-    .replace('include "msgbox.tis";', open('src/ui/msgbox.tis').read()) \
+    .replace('include "msgbox.tis";', msgbox_tis) \
     .replace('include "ab.tis";', open('src/ui/ab.tis').read())
 
 remote = open('src/ui/remote.html').read() \
-    .replace('@import url(remote.css);', open('src/ui/remote.css').read()) \
+    .replace('@import url(remote.css);', remote_css) \
     .replace('@import url(header.css);', open('src/ui/header.css').read()) \
-    .replace('@import url(file_transfer.css);', open('src/ui/file_transfer.css').read()) \
+    .replace('@import url(file_transfer.css);', file_transfer_css) \
     .replace('include "remote.tis";', open('src/ui/remote.tis').read()) \
-    .replace('include "msgbox.tis";', open('src/ui/msgbox.tis').read()) \
-    .replace('include "grid.tis";', open('src/ui/grid.tis').read()) \
+    .replace('include "diagnostics.tis";', open('src/ui/diagnostics.tis').read()) \
+    .replace('include "msgbox.tis";', msgbox_tis) \
+    .replace('include "grid.tis";', grid_tis) \
     .replace('include "header.tis";', open('src/ui/header.tis').read()) \
-    .replace('include "file_transfer.tis";', open('src/ui/file_transfer.tis').read()) \
+    .replace('include "file_transfer.tis";', file_transfer_tis) \
     .replace('include "port_forward.tis";', open('src/ui/port_forward.tis').read()) \
     .replace('include "printer.tis";', open('src/ui/printer.tis').read())
 

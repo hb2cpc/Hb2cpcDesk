@@ -158,6 +158,12 @@ impl<T: InvokeUiSession> Remote<T> {
     }
 
     pub async fn io_loop(&mut self, key: &str, token: &str, round: u32) {
+        #[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+        if self.handler.is_default() {
+            self.handler
+                .ui_handler
+                .connection_diagnostic(super::diagnostics::ConnectionDiagnostic::Starting);
+        }
         #[cfg(target_os = "windows")]
         let _file_clip_context_holder = {
             // `is_port_forward()` will not reach here, but we still check it for clarity.
@@ -191,7 +197,7 @@ impl<T: InvokeUiSession> Remote<T> {
             ConnType::default()
         };
 
-        match Client::start(
+        match Client::start_with_route(
             &self.handler.get_id(),
             key,
             token,
@@ -200,7 +206,7 @@ impl<T: InvokeUiSession> Remote<T> {
         )
         .await
         {
-            Ok(((mut peer, direct, pk, kcp, stream_type), (feedback, rendezvous_server))) => {
+            Ok((((mut peer, direct, pk, kcp, stream_type), _route), (feedback, rendezvous_server))) => {
                 self.handler
                     .connection_round_state
                     .lock()
@@ -215,6 +221,22 @@ impl<T: InvokeUiSession> Remote<T> {
                 } else {
                     stream_type
                 };
+                #[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+                if self.handler.is_default() {
+                    let transport = if matches!(&peer, Stream::WebSocket(_)) {
+                        "WebSocket"
+                    } else {
+                        stream_type
+                    };
+                    self.handler.ui_handler.connection_diagnostic(
+                        super::diagnostics::ConnectionDiagnostic::Established {
+                            route: _route,
+                            secured: is_secured,
+                            direct,
+                            transport,
+                        },
+                    );
+                }
                 self.handler
                     .set_connection_type(is_secured, direct, stream_type); // flutter -> connection_ready
                 if !is_secured
@@ -425,7 +447,16 @@ impl<T: InvokeUiSession> Remote<T> {
                 }
             }
             Err(err) => {
-                self.handler.on_establish_connection_error(err.to_string());
+                let err = err.to_string();
+                #[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+                if self.handler.is_default() {
+                    self.handler.ui_handler.connection_diagnostic(
+                        super::diagnostics::ConnectionDiagnostic::Failed(
+                            super::diagnostics::failure_category(&err),
+                        ),
+                    );
+                }
+                self.handler.on_establish_connection_error(err);
             }
         }
         self.handle_disconnected(round);
@@ -439,6 +470,13 @@ impl<T: InvokeUiSession> Remote<T> {
             .lock()
             .unwrap()
             .set_disconnected(round);
+
+        #[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+        if self.handler.is_default() && _set_disconnected_ok {
+            self.handler
+                .ui_handler
+                .connection_diagnostic(super::diagnostics::ConnectionDiagnostic::Ended);
+        }
 
         #[cfg(not(target_os = "ios"))]
         if self.handler.is_default() && _set_disconnected_ok {

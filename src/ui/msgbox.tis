@@ -154,6 +154,8 @@ class MsgboxComponent: Reactor.Component {
                 <div style="text-align: right;">
                     <span style="display:inline-block; max-width: 250px; font-size:12px;" #error />
                     <progress #progress style={"color:" + color + "; display: " + (show_progress ? "inline-block" : "none")} />
+                    {this.type == "error" && typeof canExportConnectionDiagnostics == "function" && canExportConnectionDiagnostics() ?
+                        <button .button .outline #export-failed-connection>导出连接诊断</button> : ""}
                     {isInsecureConnection && hasOk ? <button .button #submit .outline>{translate('Continue')}</button> : ""}
                     {hasCancel || this.hasRetry ? <button .button #cancel .outline>{translate(this.hasRetry ? "OK" : "Cancel")}</button> : ""}
                     {this.hasSkip() ? <button .button #skip .outline>{translate('Skip')}</button> : ""}
@@ -205,6 +207,10 @@ class MsgboxComponent: Reactor.Component {
         if (this.link.indexOf("http") == 0) {
             Sciter.launch(this.link);
         }
+    }
+
+    event click $(button#export-failed-connection) (_, button) {
+        exportConnectionDiagnostics(button, true);
     }
     
     event click $(button#submit) {

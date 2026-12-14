@@ -205,6 +205,29 @@ impl InvokeUiSession for SciterHandler {
         );
     }
 
+    #[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+    fn connection_diagnostic(&self, event: crate::client::diagnostics::ConnectionDiagnostic) {
+        use crate::client::diagnostics::ConnectionDiagnostic;
+        match event {
+            ConnectionDiagnostic::Starting => self.call2("resetConnectionDiagnostic", &[]),
+            ConnectionDiagnostic::Ended => self.call2("endConnectionDiagnostic", &[]),
+            ConnectionDiagnostic::Failed(category) => {
+                self.call2("failConnectionDiagnostic", &make_args!(category));
+            }
+            ConnectionDiagnostic::Established {
+                route,
+                secured,
+                direct,
+                transport,
+            } => {
+                self.call2(
+                    "setConnectionDiagnostic",
+                    &make_args!(route.code(), secured, direct, transport),
+                );
+            }
+        }
+    }
+
     fn set_fingerprint(&self, _fingerprint: String) {}
 
     fn job_error(&self, id: i32, err: String, file_num: i32) {
@@ -519,6 +542,7 @@ impl sciter::EventHandler for SciterSession {
         fn login(String, String, String, bool);
         fn send2fa(String, bool);
         fn continue_insecure_connection(bool);
+        fn save_connection_diagnostics(String, String);
         fn get_enable_trusted_devices();
         fn new_rdp();
         fn send_mouse(i32, i32, i32, bool, bool, bool, bool);
@@ -595,6 +619,21 @@ impl sciter::EventHandler for SciterSession {
 }
 
 impl SciterSession {
+    fn save_connection_diagnostics(&self, _path: String, _report: String) -> bool {
+        #[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+        {
+            return match std::fs::write(_path, _report) {
+                Ok(()) => true,
+                Err(err) => {
+                    log::warn!("Could not save connection diagnostics: {err}");
+                    false
+                }
+            };
+        }
+        #[allow(unreachable_code)]
+        false
+    }
+
     pub fn new(cmd: String, id: String, password: String, args: Vec<String>) -> Self {
         let force_relay = args.contains(&"--relay".to_string());
         let session: Session<SciterHandler> = Session {

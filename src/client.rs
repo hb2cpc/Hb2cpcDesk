@@ -99,6 +99,7 @@ mod audio_playback_recovery;
 #[cfg(all(test, not(target_os = "linux")))]
 #[path = "client/tests/audio_state_tests.rs"]
 mod audio_state_tests;
+pub(crate) mod diagnostics;
 pub mod file_trait;
 pub mod helper;
 pub mod io_loop;
@@ -106,6 +107,10 @@ pub mod screenshot;
 
 pub const MILLI1: Duration = Duration::from_millis(1);
 pub const SEC30: Duration = Duration::from_secs(30);
+
+type ConnectedStream = (Stream, bool, Option<Vec<u8>>, Option<KcpStream>, &'static str);
+type RelayFeedback = (i32, String);
+type RoutedStream = (ConnectedStream, diagnostics::ConnectionRoute);
 // Empirical restart reconnect grace window.
 const RESTART_REMOTE_DEVICE_GRACE: Duration = Duration::from_secs(5 * 60);
 pub const VIDEO_QUEUE_SIZE: usize = 120;
@@ -365,16 +370,19 @@ impl Client {
         token: &str,
         conn_type: ConnType,
         interface: impl Interface,
-    ) -> ResultType<(
-        (
-            Stream,
-            bool,
-            Option<Vec<u8>>,
-            Option<KcpStream>,
-            &'static str,
-        ),
-        (i32, String),
-    )> {
+    ) -> ResultType<(ConnectedStream, RelayFeedback)> {
+        let ((stream, _), feedback) =
+            Self::start_with_route(peer, key, token, conn_type, interface).await?;
+        Ok((stream, feedback))
+    }
+
+    async fn start_with_route(
+        peer: &str,
+        key: &str,
+        token: &str,
+        conn_type: ConnType,
+        interface: impl Interface,
+    ) -> ResultType<(RoutedStream, RelayFeedback)> {
         debug_assert!(peer == interface.get_id());
         interface.update_direct(None);
         interface.update_received(false);
@@ -391,7 +399,7 @@ impl Client {
                 // Set x.2 to true only in the connect() function to indicate that direct_failures needs to be updated; everywhere else it should be set to false.
                 if x.2 {
                     let direct_failures = interface.get_lch().read().unwrap().direct_failures;
-                    let direct = x.0 .1;
+                    let direct = (x.0 .0).1;
                     if !interface.is_force_relay() && (direct_failures == 0) != direct {
                         let n = if direct { 0 } else { 1 };
                         log::info!("direct_failures updated to {}", n);
@@ -410,17 +418,7 @@ impl Client {
         token: &str,
         conn_type: ConnType,
         interface: impl Interface,
-    ) -> ResultType<(
-        (
-            Stream,
-            bool,
-            Option<Vec<u8>>,
-            Option<KcpStream>,
-            &'static str,
-        ),
-        (i32, String),
-        bool,
-    )> {
+    ) -> ResultType<(RoutedStream, RelayFeedback, bool)> {
         if config::is_incoming_only() && !is_switch_sides_back(conn_type, &interface).await {
             bail!("Incoming only mode");
         }
@@ -428,12 +426,15 @@ impl Client {
         if hbb_common::is_ip_str(peer) {
             return Ok((
                 (
-                    connect_tcp_local(check_port(peer, RELAY_PORT + 1), None, CONNECT_TIMEOUT)
-                        .await?,
-                    true,
-                    None,
-                    None,
-                    "TCP",
+                    (
+                        connect_tcp_local(check_port(peer, RELAY_PORT + 1), None, CONNECT_TIMEOUT)
+                            .await?,
+                        true,
+                        None,
+                        None,
+                        "TCP",
+                    ),
+                    diagnostics::ConnectionRoute::Address,
                 ),
                 (0, "".to_owned()),
                 false,
@@ -443,11 +444,8 @@ impl Client {
         if hbb_common::is_domain_port_str(peer) {
             return Ok((
                 (
-                    connect_tcp_local(peer, None, CONNECT_TIMEOUT).await?,
-                    true,
-                    None,
-                    None,
-                    "TCP",
+                    (connect_tcp_local(peer, None, CONNECT_TIMEOUT).await?, true, None, None, "TCP"),
+                    diagnostics::ConnectionRoute::Address,
                 ),
                 (0, "".to_owned()),
                 false,
@@ -576,7 +574,7 @@ impl Client {
                 preferred_fut,
                 vec![fallback_fut],
                 Self::relay_fallback_delay_ms(),
-                |result| result.0 .1,
+                |(((_, direct, _, _, _), _), _, _)| *direct,
             )
             .await;
         }
@@ -795,17 +793,7 @@ impl Client {
         mut rendezvous_server: String,
         servers: Vec<String>,
         contained: bool,
-    ) -> ResultType<(
-        (
-            Stream,
-            bool,
-            Option<Vec<u8>>,
-            Option<KcpStream>,
-            &'static str,
-        ),
-        (i32, String),
-        bool,
-    )> {
+    ) -> ResultType<(RoutedStream, RelayFeedback, bool)> {
         // Wrap the offerer so any early return below (?/bail) or cancellation of this future by
         // the outer select_ok closes its pc instead of leaking it in SESSIONS. Disarmed via
         // into_inner() once the stream is adopted into a connection attempt.
@@ -1183,6 +1171,7 @@ impl Client {
                         // The ? / secure_connection failures below return early; webrtc_guard stays
                         // in scope and closes the offerer on any such exit (loss, error, cancellation).
                         let (mut conn, kcp, mut typ, mut direct) = race_result?;
+                        let mut secure_fallback = false;
                         feedback = rr.feedback;
                         log::info!("{:?} used to establish {typ} connection", start.elapsed());
                         let pk = match Self::secure_connection(
@@ -1236,6 +1225,7 @@ impl Client {
                                 // not carry its direct flag into the return, or the relay is
                                 // reported P2P and the outer race treats it as one.
                                 direct = false;
+                                secure_fallback = true;
                                 pk
                             }
                             Err(e) => return Err(e),
@@ -1248,8 +1238,17 @@ impl Client {
                                 let _ = guard.into_inner();
                             }
                         }
+                        let route = if secure_fallback {
+                            diagnostics::ConnectionRoute::SecureFallback
+                        } else {
+                            diagnostics::ConnectionRoute::negotiated(
+                                direct,
+                                typ,
+                                interface.is_policy_relay(),
+                            )
+                        };
                         return Ok((
-                            (conn, direct, pk, kcp, typ),
+                            ((conn, direct, pk, kcp, typ), route),
                             (feedback, rendezvous_server),
                             false,
                         ));
@@ -1405,13 +1404,7 @@ impl Client {
         webrtc_bridge_stop: Option<oneshot::Sender<()>>,
         allow_tcp_punch: bool,
         punch_type: &str,
-    ) -> ResultType<(
-        Stream,
-        bool,
-        Option<Vec<u8>>,
-        Option<KcpStream>,
-        &'static str,
-    )> {
+    ) -> ResultType<RoutedStream> {
         // Guard the offerer for the whole of connect(): any early return — cancellation during the
         // awaits below, the relay override, or a secure_connection failure — closes its pc via the
         // guard's drop. Disarmed only once WebRTC is the confirmed winning, secured transport.
@@ -1527,6 +1520,7 @@ impl Client {
             Ok((conn, kcp, typ, direct)) => (Ok(conn), kcp, typ, direct),
             Err(e) => (Err(e), None, "", false),
         };
+        let mut fallback_route = None;
         if let Some(stop) = webrtc_bridge_stop {
             let _ = stop.send(());
         }
@@ -1558,6 +1552,13 @@ impl Client {
                 }
                 typ = "Relay";
                 direct = false;
+                fallback_route = Some(if interface.is_policy_relay() {
+                    diagnostics::ConnectionRoute::RelayPolicy
+                } else if use_ws() {
+                    diagnostics::ConnectionRoute::WebSocket
+                } else {
+                    diagnostics::ConnectionRoute::DirectUnavailable
+                });
             } else {
                 bail!("Failed to make direct connection to remote desktop");
             }
@@ -1597,6 +1598,7 @@ impl Client {
                                 conn = relay_conn;
                                 typ = "Relay";
                                 direct = false;
+                                fallback_route = Some(diagnostics::ConnectionRoute::SecureFallback);
                                 pk
                             }
                             Err(e) => {
@@ -1636,7 +1638,10 @@ impl Client {
             }
         }
         log::debug!("{} punch secure_connection ok", punch_type);
-        Ok((conn, direct, pk, kcp, typ))
+        let route = fallback_route.unwrap_or_else(|| {
+            diagnostics::ConnectionRoute::negotiated(direct, typ, interface.is_policy_relay())
+        });
+        Ok(((conn, direct, pk, kcp, typ), route))
     }
 
     /// Establish secure connection with the server.

@@ -644,6 +644,8 @@ handler.updateQualityStatus = function(speed, fps, delay, bitrate, codec_format,
     if (codec_format !== null) qualityMonitorData[4] = codec_format;
     if (chroma !== null) qualityMonitorData[5] = chroma;
     qualityMonitor.update();
+    if (typeof updateConnectionDiagnosticMetrics == "function")
+        updateConnectionDiagnosticMetrics(speed, fps, delay, bitrate, codec_format);
 }
 
 handler.setPermission = function(name, enabled) {
