@@ -4,7 +4,7 @@ var body;
 var personal_cm = self.attributes.hasClass("personal-window");
 var connections = [];
 var show_chat = false;
-var show_elevation = true;
+var show_elevation = !personal_cm;
 var is_privacy_mode_supported = handler.get_supported_privacy_mode_impls() != '[]';
 var allow_perm_change_in_accept_window =
     handler.get_builtin_option('enable-perm-change-in-accept-window') != 'N';

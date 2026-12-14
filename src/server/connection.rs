@@ -961,6 +961,9 @@ impl Connection {
                         }
                         #[cfg(windows)]
                         ipc::Data::DataPortableService(ipc::DataPortableService::RequestStart) => {
+                            if Self::personal_system_server() {
+                                continue;
+                            }
                             if let Err(e) = portable_client::start_portable_service(portable_client::StartPara::Direct) {
                                 log::error!("Failed to start portable service from cm: {:?}", e);
                             }
@@ -4652,7 +4655,12 @@ impl Connection {
             err = "No permission".to_string();
         } else {
             err = "No need to elevate".to_string();
-            if !crate::platform::is_installed() && !portable_client::running() {
+            if !crate::platform::is_installed()
+                && Self::needs_portable_elevation(
+                    portable_client::running(),
+                    Self::personal_system_server(),
+                )
+            {
                 err = portable_client::start_portable_service(para)
                     .err()
                     .map_or("".to_string(), |e| e.to_string());
@@ -5604,12 +5612,23 @@ impl Connection {
     }
 
     #[cfg(windows)]
+    fn personal_system_server() -> bool {
+        // The personal service runs the server itself as SYSTEM, without a portable helper.
+        cfg!(feature = "personal-lite") && crate::platform::is_root()
+    }
+
+    #[cfg(windows)]
+    fn needs_portable_elevation(helper_running: bool, system_server: bool) -> bool {
+        !helper_running && !system_server
+    }
+
+    #[cfg(windows)]
     fn portable_check(&mut self) {
         if self.portable.is_installed || !self.is_remote() || !self.keyboard {
             return;
         }
         let running = portable_client::running();
-        let show_elevation = !running;
+        let show_elevation = Self::needs_portable_elevation(running, Self::personal_system_server());
         self.send_to_cm(ipc::Data::DataPortableService(
             ipc::DataPortableService::CmShowElevation(show_elevation),
         ));
@@ -7634,6 +7653,14 @@ mod test {
                 expected
             );
         }
+    }
+
+    #[test]
+    #[cfg(all(windows, feature = "personal-lite"))]
+    fn personal_elevation_is_only_offered_to_an_unassisted_user_server() {
+        assert!(!Connection::needs_portable_elevation(false, true));
+        assert!(Connection::needs_portable_elevation(false, false));
+        assert!(!Connection::needs_portable_elevation(true, false));
     }
 
     #[test]
