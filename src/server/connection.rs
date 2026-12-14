@@ -907,6 +907,10 @@ impl Connection {
                             }
                         }
                         ipc::Data::RawMessage(bytes) => {
+                            #[cfg(all(windows, feature = "personal-lite"))]
+                            if conn.desktop_file_permission_denied() {
+                                continue;
+                            }
                             allow_err!(conn.stream.send_raw(bytes).await);
                         }
                         #[cfg(target_os = "windows")]
@@ -2012,6 +2016,13 @@ impl Connection {
 
         #[cfg(any(target_os = "linux", target_os = "windows", target_os = "macos"))]
         if !platform_additions.is_empty() {
+            #[cfg(all(windows, feature = "personal-lite"))]
+            if self.is_authed_remote_conn()
+                && !username.is_empty()
+                && !crate::platform::is_prelogin()
+            {
+                platform_additions.insert("desktop_file_transfer".into(), json!(true));
+            }
             pi.platform_additions = serde_json::to_string(&platform_additions).unwrap_or("".into());
         }
 
@@ -3484,6 +3495,15 @@ impl Connection {
                 }
                 Some(message::Union::FileAction(fa)) => {
                     let mut handle_fa = self.file_transfer.is_some();
+                    #[cfg(all(windows, feature = "personal-lite"))]
+                    if let Some(allowed) =
+                        Self::desktop_file_permission(self.authed_conn_type(), self.file)
+                    {
+                        if !allowed {
+                            return true;
+                        }
+                        handle_fa = !crate::platform::is_prelogin();
+                    }
                     if !handle_fa {
                         if let Some(file_action::Union::Send(s)) = fa.union.as_ref() {
                             if JobType::from_proto(s.file_type) == JobType::Printer {
@@ -3819,6 +3839,8 @@ impl Connection {
                         }
                     }
                 }
+                #[cfg(all(windows, feature = "personal-lite"))]
+                Some(message::Union::FileResponse(_)) if self.desktop_file_permission_denied() => {}
                 Some(message::Union::FileResponse(fr)) => match fr.union {
                     Some(file_response::Union::Block(block)) => {
                         self.send_fs(ipc::FS::WriteBlock {
@@ -5604,6 +5626,12 @@ impl Connection {
 
     #[inline]
     async fn send(&mut self, msg: Message) {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        if matches!(&msg.union, Some(message::Union::FileResponse(_)))
+            && self.desktop_file_permission_denied()
+        {
+            return;
+        }
         allow_err!(self.stream.send(&msg).await);
     }
 
@@ -5767,6 +5795,16 @@ impl Connection {
             return id.conn_type() == AuthConnType::Remote;
         }
         false
+    }
+
+    #[cfg(all(windows, feature = "personal-lite"))]
+    fn desktop_file_permission(conn_type: Option<AuthConnType>, file: bool) -> Option<bool> {
+        (conn_type == Some(AuthConnType::Remote)).then_some(file)
+    }
+
+    #[cfg(all(windows, feature = "personal-lite"))]
+    fn desktop_file_permission_denied(&self) -> bool {
+        Self::desktop_file_permission(self.authed_conn_type(), self.file) == Some(false)
     }
 
     fn is_authed_view_camera_conn(&self) -> bool {
@@ -7661,6 +7699,19 @@ mod test {
         assert!(!Connection::needs_portable_elevation(false, true));
         assert!(Connection::needs_portable_elevation(false, false));
         assert!(!Connection::needs_portable_elevation(true, false));
+    }
+
+    #[test]
+    #[cfg(all(windows, feature = "personal-lite"))]
+    fn authorized_desktop_uses_its_file_permission() {
+        for (conn_type, allowed, expected) in [
+            (Some(AuthConnType::Remote), true, Some(true)),
+            (Some(AuthConnType::Remote), false, Some(false)),
+            (None, true, None),
+            (Some(AuthConnType::FileTransfer), true, None),
+        ] {
+            assert_eq!(Connection::desktop_file_permission(conn_type, allowed), expected);
+        }
     }
 
     #[test]

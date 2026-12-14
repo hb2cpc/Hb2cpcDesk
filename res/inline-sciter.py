@@ -32,6 +32,13 @@ remote = open('src/ui/remote.html').read() \
     .replace('include "port_forward.tis";', open('src/ui/port_forward.tis').read()) \
     .replace('include "printer.tis";', open('src/ui/printer.tis').read())
 
+file_window = open('src/ui/file_window.html').read() \
+    .replace('@import url(remote.css);', remote_css) \
+    .replace('@import url(file_transfer.css);', file_transfer_css) \
+    .replace('include "msgbox.tis";', msgbox_tis) \
+    .replace('include "grid.tis";', grid_tis) \
+    .replace('include "file_transfer.tis";', file_transfer_tis)
+
 chatbox = open('src/ui/chatbox.html').read()
 install = open('src/ui/install.html').read().replace('include "install.tis";', open('src/ui/install.tis').read())
 
@@ -52,6 +59,7 @@ with open('src/ui/inline.rs', 'wt') as fh:
     fh.write('const _COMMON_TIS: ' + compress(strip(common_tis)) + ';\n')
     fh.write('const _INDEX: ' + compress(strip(index)) + ';\n')
     fh.write('const _REMOTE: ' + compress(strip(remote)) + ';\n')
+    fh.write('const _FILE_WINDOW: ' + compress(strip(file_window)) + ';\n')
     fh.write('const _CHATBOX: ' + compress(strip(chatbox)) + ';\n')
     fh.write('const _INSTALL: ' + compress(strip(install)) + ';\n')
     fh.write('const _CONNECTION_MANAGER: ' + compress(strip(cm)) + ';\n')
@@ -72,6 +80,10 @@ pub fn get_index() -> String {
 #[inline]
 pub fn get_remote() -> String {
     replace(&_REMOTE[..])
+}
+#[inline]
+pub fn get_file_window() -> String {
+    replace(&_FILE_WINDOW[..])
 }
 #[inline]
 pub fn get_install() -> String {

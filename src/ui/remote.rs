@@ -32,12 +32,130 @@ lazy_static::lazy_static! {
     static ref VIDEO: Arc<Mutex<Option<Video>>> = Default::default();
 }
 
+#[cfg(all(windows, feature = "personal-lite"))]
+const PERSONAL_TRANSFER_TOKEN_ARG: &str = "--personal-transfer-token";
+
+#[cfg(all(windows, feature = "personal-lite"))]
+const PERSONAL_TRANSFER_APPROVAL_ARG: &str = "--personal-transfer-approval";
+
+#[cfg(all(windows, feature = "personal-lite"))]
+fn waits_for_personal_transfer_approval(
+    msgtype: &str,
+    args: impl IntoIterator<Item = std::ffi::OsString>,
+) -> bool {
+    matches!(msgtype, "input-password" | "re-input-password")
+        && args.into_iter().any(|arg| arg == PERSONAL_TRANSFER_APPROVAL_ARG)
+}
+
+#[cfg(all(test, windows, feature = "personal-lite"))]
+#[test]
+fn click_approved_file_transfer_waits_for_the_peer() {
+    let approval_args = || [PERSONAL_TRANSFER_APPROVAL_ARG.into()];
+    assert!(waits_for_personal_transfer_approval("input-password", approval_args()));
+    assert!(waits_for_personal_transfer_approval("re-input-password", approval_args()));
+    assert!(!waits_for_personal_transfer_approval("input-password", []));
+    assert!(!waits_for_personal_transfer_approval("error", approval_args()));
+}
+
+#[cfg(all(windows, feature = "personal-lite"))]
+fn read_personal_transfer_token(input: impl std::io::Read) -> std::io::Result<String> {
+    use std::io::Read;
+
+    const MAX_TOKEN_LEN: usize = 4096;
+    let mut token = String::new();
+    input.take((MAX_TOKEN_LEN + 1) as u64).read_to_string(&mut token)?;
+    if token.len() > MAX_TOKEN_LEN {
+        return Err(std::io::ErrorKind::InvalidData.into());
+    }
+    Ok(token)
+}
+
+#[cfg(all(test, windows, feature = "personal-lite"))]
+#[test]
+fn file_transfer_uses_the_live_desktop_login() -> hbb_common::ResultType<()> {
+    let peer = "127.0.0.1:1";
+    let desktop_login = r#"{"password":[1,2,3],"password_source":"Undefined","session_id":42}"#;
+    let mut transfer = LoginConfigHandler::default();
+    transfer.initialize(
+        peer.to_owned(),
+        ConnType::FILE_TRANSFER,
+        None,
+        false,
+        None,
+        None,
+        Some(read_personal_transfer_token(desktop_login.as_bytes())?),
+    );
+    assert_eq!(transfer.get_conn_token().as_deref(), Some(desktop_login));
+    Ok(())
+}
+
+#[cfg(all(test, windows, feature = "personal-lite"))]
+#[test]
+#[ignore = "requires the bundled Sciter DLL and a Windows desktop"]
+fn desktop_file_window_keeps_the_owner_session() {
+    use winapi::um::winuser::{
+        DestroyWindow, DispatchMessageW, IsWindow, IsWindowVisible, PeekMessageW, TranslateMessage,
+        PM_REMOVE,
+    };
+
+    let sciter_dll = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("build/personal-tools/sciter-x64-f33df075.dll");
+    assert!(sciter::set_library(&sciter_dll.to_string_lossy()).is_ok());
+    let mut parent = create_desktop_file_frame(std::ptr::null_mut()).unwrap();
+    assert!(parent.load_html(b"<html><body>Owner</body></html>", None));
+    let mut session = SciterSession::new("--connect".into(), "test".into(), String::new(), vec![]);
+    *session.element.lock().unwrap() = parent.get_host().get_root();
+    let (sender, mut receiver) = hbb_common::tokio::sync::mpsc::unbounded_channel();
+    *session.sender.write().unwrap() = Some(sender);
+
+    session.open_desktop_file_window();
+    let DesktopFileWindow::Owner(Some(child)) = &session.1 else {
+        panic!("file window did not open");
+    };
+    let child_hwnd = child.get_hwnd();
+    assert_ne!(parent.get_hwnd(), child_hwnd);
+    let pump = || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(120);
+        while std::time::Instant::now() < deadline {
+            unsafe {
+                let mut msg = std::mem::zeroed();
+                while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
+                }
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    };
+    pump();
+    let Data::Message(msg) = receiver.try_recv().unwrap() else {
+        panic!("file window did not request a directory over the owner session");
+    };
+    assert!(msg.file_action().has_read_dir());
+    session.update_folder_files(0, &Vec::new(), "C:\\remote-fixture".into(), false, false);
+    let path = child
+        .get_host()
+        .eval_script("file_transfer.remote_folder_view.fd.path")
+        .unwrap();
+    assert_eq!(path.as_string(), Some("C:\\remote-fixture".into()));
+    child.dismiss();
+    pump();
+    assert_eq!(unsafe { IsWindowVisible(child_hwnd as _) }, 0);
+    assert!(session.sender.read().unwrap().is_some());
+    session.open_desktop_file_window();
+    assert_ne!(unsafe { IsWindowVisible(child_hwnd as _) }, 0);
+    unsafe { DestroyWindow(parent.get_hwnd() as _) };
+    assert_eq!(unsafe { IsWindow(child_hwnd as _) }, 0);
+}
+
 /// SciterHandler
 /// * element
 /// * close_state  for file path when close
 #[derive(Clone, Default)]
 pub struct SciterHandler {
     element: Arc<Mutex<Option<Element>>>,
+    #[cfg(all(windows, feature = "personal-lite"))]
+    file_element: Arc<Mutex<Option<Element>>>,
     close_state: HashMap<String, String>,
 }
 
@@ -54,6 +172,15 @@ impl SciterHandler {
         if let Some(ref e) = self.element.lock().unwrap().as_ref() {
             allow_err!(e.call_method(func, &super::value_crash_workaround(args)[..]));
         }
+    }
+
+    fn call_file(&self, func: &str, args: &[Value]) {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        if let Some(element) = self.file_element.lock().unwrap().as_ref() {
+            allow_err!(element.call_method(func, args));
+            return;
+        }
+        self.call(func, args);
     }
 
     fn make_displays_array(displays: &Vec<DisplayInfo>) -> Value {
@@ -231,15 +358,15 @@ impl InvokeUiSession for SciterHandler {
     fn set_fingerprint(&self, _fingerprint: String) {}
 
     fn job_error(&self, id: i32, err: String, file_num: i32) {
-        self.call("jobError", &make_args!(id, err, file_num));
+        self.call_file("jobError", &make_args!(id, err, file_num));
     }
 
     fn job_done(&self, id: i32, file_num: i32) {
-        self.call("jobDone", &make_args!(id, file_num));
+        self.call_file("jobDone", &make_args!(id, file_num));
     }
 
     fn clear_all_jobs(&self) {
-        self.call("clearAllJobs", &make_args!());
+        self.call_file("clearAllJobs", &make_args!());
     }
 
     fn load_last_job(&self, cnt: i32, job_json: &str, auto_start: bool) {
@@ -254,7 +381,7 @@ impl InvokeUiSession for SciterHandler {
                 path = job.to.clone();
                 to = job.remote.clone();
             }
-            self.call(
+            self.call_file(
                 "addJob",
                 &make_args!(
                     cnt,
@@ -279,15 +406,15 @@ impl InvokeUiSession for SciterHandler {
     ) {
         let mut m = make_fd(id, entries, only_count);
         m.set_item("path", path);
-        self.call("updateFolderFiles", &make_args!(m));
+        self.call_file("updateFolderFiles", &make_args!(m));
     }
 
     fn update_transfer_list(&self) {
-        self.call("updateTransferList", &make_args!());
+        self.call_file("updateTransferList", &make_args!());
     }
 
     fn confirm_delete_files(&self, id: i32, i: i32, name: String) {
-        self.call("confirmDeleteFiles", &make_args!(id, i, name));
+        self.call_file("confirmDeleteFiles", &make_args!(id, i, name));
     }
 
     fn override_file_confirm(
@@ -298,14 +425,14 @@ impl InvokeUiSession for SciterHandler {
         is_upload: bool,
         is_identical: bool,
     ) {
-        self.call(
+        self.call_file(
             "overrideFileConfirm",
             &make_args!(id, file_num, to, is_upload, is_identical),
         );
     }
 
     fn job_progress(&self, id: i32, file_num: i32, speed: f64, finished_size: f64) {
-        self.call(
+        self.call_file(
             "jobProgress",
             &make_args!(id, file_num, speed, finished_size),
         );
@@ -375,6 +502,20 @@ impl InvokeUiSession for SciterHandler {
     }
 
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str, retry: bool) {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        if waits_for_personal_transfer_approval(msgtype, std::env::args_os()) {
+            self.call2(
+                "msgbox_retry",
+                &make_args!(
+                    "wait-remote-accept-nook",
+                    "Prompt",
+                    "Please wait for the remote side to accept your session request...",
+                    "",
+                    false
+                ),
+            );
+            return;
+        }
         self.call2(
             "msgbox_retry",
             &make_args!(msgtype, title, text, link, retry),
@@ -442,7 +583,38 @@ impl InvokeUiSession for SciterHandler {
     }
 }
 
-pub struct SciterSession(Session<SciterHandler>);
+#[cfg(all(windows, feature = "personal-lite"))]
+enum DesktopFileWindow {
+    Owner(Option<sciter::Window>),
+    File,
+}
+
+#[cfg(all(windows, feature = "personal-lite"))]
+fn create_desktop_file_frame(owner: sciter::types::HWINDOW) -> Option<sciter::Window> {
+    use sciter::{types::RECT, window::Flags};
+
+    // The SDK's Rust enum cannot represent a combination of its window flags.
+    let flags = Flags::SW_TITLEBAR as u32 | Flags::SW_RESIZEABLE as u32 | Flags::SW_CONTROLS as u32;
+    let bounds = RECT {
+        left: 0,
+        top: 0,
+        right: 960,
+        bottom: 640,
+    };
+    let hwnd = (sciter::SciterAPI().SciterCreateWindow)(
+        flags,
+        &bounds,
+        std::ptr::null(),
+        std::ptr::null_mut(),
+        owner,
+    );
+    (!hwnd.is_null()).then(|| sciter::Window::attach(hwnd))
+}
+
+pub struct SciterSession(
+    Session<SciterHandler>,
+    #[cfg(all(windows, feature = "personal-lite"))] DesktopFileWindow,
+);
 
 impl Deref for SciterSession {
     type Target = Session<SciterHandler>;
@@ -459,14 +631,28 @@ impl DerefMut for SciterSession {
 
 impl sciter::EventHandler for SciterSession {
     fn get_subscription(&mut self) -> Option<EVENT_GROUPS> {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        if matches!(&self.1, DesktopFileWindow::File) {
+            return Some(EVENT_GROUPS::HANDLE_SCRIPTING_METHOD_CALL);
+        }
         Some(EVENT_GROUPS::HANDLE_BEHAVIOR_EVENT)
     }
 
     fn attached(&mut self, root: HELEMENT) {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        if matches!(&self.1, DesktopFileWindow::File) {
+            *self.file_element.lock().unwrap() = Some(Element::from(root));
+            return;
+        }
         *self.element.lock().unwrap() = Some(Element::from(root));
     }
 
     fn detached(&mut self, _root: HELEMENT) {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        if matches!(&self.1, DesktopFileWindow::File) {
+            *self.file_element.lock().unwrap() = None;
+            return;
+        }
         *self.element.lock().unwrap() = None;
         self.sender.write().unwrap().take().map(|sender| {
             sender.send(Data::Close).ok();
@@ -550,6 +736,8 @@ impl sciter::EventHandler for SciterSession {
         fn leave(String);
         fn ctrl_alt_del();
         fn transfer_file();
+        fn open_desktop_file_window();
+        fn hide_desktop_file_window();
         fn tunnel();
         fn lock_screen();
         fn reconnect(bool);
@@ -636,6 +824,22 @@ impl SciterSession {
 
     pub fn new(cmd: String, id: String, password: String, args: Vec<String>) -> Self {
         let force_relay = args.contains(&"--relay".to_string());
+        #[cfg(all(windows, feature = "personal-lite"))]
+        let conn_token = if cmd == "--file-transfer"
+            && args.iter().any(|arg| arg == PERSONAL_TRANSFER_TOKEN_ARG)
+        {
+            match read_personal_transfer_token(std::io::stdin().lock()) {
+                Ok(token) => Some(token),
+                Err(err) => {
+                    log::warn!("Could not read the file-transfer session token: {err}");
+                    None
+                }
+            }
+        } else {
+            None
+        };
+        #[cfg(not(all(windows, feature = "personal-lite")))]
+        let conn_token = None;
         let session: Session<SciterHandler> = Session {
             password: password.clone(),
             args,
@@ -662,9 +866,13 @@ impl SciterSession {
             .lc
             .write()
             .unwrap()
-            .initialize(id, conn_type, None, force_relay, None, None, None);
+            .initialize(id, conn_type, None, force_relay, None, None, conn_token);
 
-        Self(session)
+        Self(
+            session,
+            #[cfg(all(windows, feature = "personal-lite"))]
+            DesktopFileWindow::Owner(None),
+        )
     }
 
     pub fn inner(&self) -> Session<SciterHandler> {
@@ -923,10 +1131,102 @@ impl SciterSession {
 
     fn transfer_file(&mut self) {
         let id = self.get_id();
-        let args = vec!["--file-transfer", &id, &self.password];
-        if let Err(err) = crate::run_me(args) {
-            log::error!("Failed to spawn file transfer: {}", err);
+        #[cfg(all(windows, feature = "personal-lite"))]
+        if let Err(err) = self.start_personal_file_transfer(&id) {
+            log::error!("Failed to spawn file transfer: {err}");
         }
+        #[cfg(not(all(windows, feature = "personal-lite")))]
+        {
+            let args = vec!["--file-transfer", &id, &self.password];
+            if let Err(err) = crate::run_me(args) {
+                log::error!("Failed to spawn file transfer: {}", err);
+            }
+        }
+    }
+
+    fn open_desktop_file_window(&mut self) {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        {
+            if !*self.server_file_transfer_enabled.read().unwrap() {
+                return;
+            }
+            let DesktopFileWindow::Owner(current) = &self.1 else {
+                return;
+            };
+            if let Some(window) = current {
+                window.expand(false);
+                crate::platform::try_set_window_foreground(window.get_hwnd() as _);
+                return;
+            }
+            let owner = self
+                .element
+                .lock()
+                .unwrap()
+                .as_ref()
+                .map(|element| element.get_hwnd(true));
+            let Some(owner) = owner.filter(|owner| !owner.is_null()) else {
+                return;
+            };
+            let Some(mut window) = create_desktop_file_frame(owner) else {
+                log::error!("Could not create the desktop file transfer window");
+                return;
+            };
+            let session = self.inner();
+            window.register_behavior("desktop-file-handler", move || {
+                Box::new(Self(session.clone(), DesktopFileWindow::File))
+            });
+            window.set_title(&format!("传文件 · {}", self.get_id()));
+            let html = crate::personal::decorate_html(crate::ui::inline::get_file_window());
+            if !window.load_html(html.as_bytes(), Some("file_window.html")) {
+                log::error!("Could not open the desktop file transfer window");
+                window.dismiss();
+                return;
+            }
+            window.expand(false);
+            crate::platform::try_set_window_foreground(window.get_hwnd() as _);
+            self.1 = DesktopFileWindow::Owner(Some(window));
+        }
+    }
+
+    fn hide_desktop_file_window(&self) {
+        #[cfg(all(windows, feature = "personal-lite"))]
+        if let DesktopFileWindow::Owner(Some(window)) = &self.1 {
+            window.collapse(true);
+        }
+    }
+
+    #[cfg(all(windows, feature = "personal-lite"))]
+    fn start_personal_file_transfer(&self, id: &str) -> std::io::Result<()> {
+        use std::{
+            io::Write,
+            process::{Command, Stdio},
+        };
+
+        let connected = self.connection_round_state.lock().unwrap().is_connected();
+        let (authorized, token) = {
+            let lc = self.lc.read().unwrap();
+            let authorized = connected && lc.peer_info.is_some();
+            (authorized, authorized.then(|| lc.get_conn_token()).flatten())
+        };
+        let Some(token) = token else {
+            if authorized {
+                crate::run_me(vec!["--file-transfer", id, "", PERSONAL_TRANSFER_APPROVAL_ARG])?;
+            } else {
+                crate::run_me(vec!["--file-transfer", id])?;
+            }
+            return Ok(());
+        };
+
+        // Keep the reusable credential out of the child process command line.
+        let mut child = Command::new(std::env::current_exe()?)
+            .args(["--file-transfer", id, "", PERSONAL_TRANSFER_TOKEN_ARG])
+            .stdin(Stdio::piped())
+            .spawn()?;
+        child
+            .stdin
+            .take()
+            .ok_or(std::io::ErrorKind::BrokenPipe)?
+            .write_all(token.as_bytes())
     }
 
     fn tunnel(&mut self) {

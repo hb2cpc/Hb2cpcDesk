@@ -218,7 +218,15 @@ class Header: Reactor.Component {
     }
 
     event click $(#pt-transfer) {
-        handler.transfer_file();
+        if (file_enabled && pi.platform_additions?.desktop_file_transfer) {
+            if (entered) {
+                entered = false;
+                handler.leave(handler.get_keyboard_mode());
+            }
+            handler.open_desktop_file_window();
+        } else if (file_enabled) {
+            handler.transfer_file();
+        }
     }
 
     function renderKeyboardPop(){

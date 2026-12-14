@@ -1,0 +1,45 @@
+<html window-resizable window-frame="extended">
+<head>
+    <style>
+        @import url(common.css);
+        @import url(remote.css);
+        @import url(file_transfer.css);
+        div#handler { behavior: desktop-file-handler; position: absolute; size: 0; }
+        header { vertical-align: middle; }
+        header caption { line-height: 30px; font: 12px "Segoe UI", sans-serif; }
+    </style>
+    <script type="text/tiscript">
+        include "common.tis";
+        include "msgbox.tis";
+        include "grid.tis";
+        include "file_transfer.tis";
+
+        is_file_transfer = true;
+        var is_port_forward = false;
+
+        function self.ready() {
+            setWindowButontsAndIcon();
+            $(caption).text = "传文件 · " + handler.get_id();
+            centerize(scaleIt(960), scaleIt(640));
+            $(#file-transfer-wrapper).content(<FileTransfer />);
+            $(#file-transfer-wrapper).style#display = "block";
+            handler.read_remote_dir("", !!handler.get_option("remote_show_hidden"));
+        }
+
+        function self.closing() {
+            view.windowState = View.WINDOW_HIDDEN;
+            return false;
+        }
+    </script>
+</head>
+<header>
+    <div class="window-icon" role="window-icon"><icon /></div>
+    <caption role="window-caption" />
+    <div class="window-buttons" />
+</header>
+<body>
+    <div id="handler" />
+    <div id="file-transfer-wrapper" />
+    <div id="msgbox" />
+</body>
+</html>

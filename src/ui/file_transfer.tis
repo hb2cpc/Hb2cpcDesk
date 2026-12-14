@@ -701,6 +701,7 @@ function initializeFileTransfer()
 }
 
 handler.updateFolderFiles = function(fd) {
+  if (!file_transfer) return;
   // stdout.println("update folder files: " + JSON.stringify(fd));
   fd.entries = fd.entries || [];
   if (fd.id > 0) {
