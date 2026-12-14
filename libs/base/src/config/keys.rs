@@ -125,6 +125,8 @@ pub const OPTION_HIDE_WEBSOCKET_SETTINGS: &str = "hide-websocket-settings";
 pub const OPTION_HIDE_STOP_SERVICE: &str = "hide-stop-service";
 pub const OPTION_STOP_SERVICE: &str = "stop-service";
 pub const OPTION_PERSONAL_AUTOSTART: &str = "personal-autostart";
+pub const OPTION_PERSONAL_CHECK_UPDATE: &str = "personal-check-update";
+pub const OPTION_PERSONAL_LAST_CHECK: &str = "personal-last-check";
 pub const OPTION_ALLOW_COMMAND_LINE_SETTINGS_WHEN_SETTINGS_DISABLED: &str =
     "allow-command-line-settings-when-settings-disabled";
 

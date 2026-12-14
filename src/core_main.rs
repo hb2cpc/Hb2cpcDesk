@@ -178,7 +178,11 @@ pub fn core_main() -> Option<Vec<String>> {
     }
     hbb_common::init_log(false, &log_name);
     #[cfg(all(windows, feature = "personal-lite"))]
-    if args.is_empty() && !no_server && crate::platform::windows::activate_running_personal_instance() {
+    if args.is_empty()
+        && !no_server
+        && (crate::platform::windows::defer_personal_service_upgrade_at_logon()
+            || crate::platform::windows::activate_running_personal_instance())
+    {
         return None;
     }
 

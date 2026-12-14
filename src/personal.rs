@@ -3,6 +3,9 @@ use hbb_common::{bail, config, rendezvous_proto::ConnType, ResultType};
 
 pub const APP_TITLE: &str = "Hb2cpcDesk";
 
+#[cfg(all(feature = "personal-lite", target_arch = "x86_64", any(windows, target_os = "linux")))]
+pub mod update;
+
 // sha256("@Public123" + salt), in the hbb_common permanent-password storage format.
 const PRESET_PASSWORD_SALT: &str = "5d56f043e72d18e7";
 const PRESET_PASSWORD_STORAGE: &str = "00X95hwpdYh8Arl9FTm3JaksVf3/DtKybWdhOu/AS96qI=";

@@ -100,6 +100,8 @@ mod acl;
 mod installer_handoff;
 mod installer_shell;
 mod msi_registry;
+#[cfg(feature = "personal-lite")]
+mod personal_service_upgrade;
 pub(crate) use acl::current_process_user_sid_string;
 pub use acl::{
     set_path_permission, set_path_permission_for_portable_service_shmem_dir,
@@ -1419,6 +1421,12 @@ pub fn personal_service_installed() -> bool {
 // process, and the UI then just connects to it.
 #[cfg(feature = "personal-lite")]
 pub fn maybe_auto_enable_unattended() {
+    if let Some(exe) = personal_service_upgrade::pending() {
+        if !is_personal_autostart_launch() && personal_service_upgrade::apply(&exe) {
+            wait_for_personal_service_ipc();
+        }
+        return;
+    }
     if personal_service_installed() && (is_self_service_running() || start_personal_service()) {
         return;
     }
@@ -1476,6 +1484,11 @@ reg add \"HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\"
     }
 }
 
+#[cfg(feature = "personal-lite")]
+pub fn defer_personal_service_upgrade_at_logon() -> bool {
+    is_personal_autostart_launch() && personal_service_upgrade::pending().is_some()
+}
+
 // Restart the service a quit left stopped. The install granted interactive users SERVICE_START on
 // it, so this needs no elevation; the service puts itself back on automatic start once running.
 #[cfg(feature = "personal-lite")]
@@ -1488,6 +1501,11 @@ fn start_personal_service() -> bool {
         log::error!("unattended: cannot run sc start: {err}");
         return false;
     }
+    wait_for_personal_service_ipc()
+}
+
+#[cfg(feature = "personal-lite")]
+fn wait_for_personal_service_ipc() -> bool {
     // Wait for the service's `--server`, so the UI connects to it instead of finding no server.
     for _ in 0..20 {
         if matches!(crate::ipc::get_config("id"), Ok(Some(_))) {
