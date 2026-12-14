@@ -2,6 +2,7 @@ use base::config::keys;
 use hbb_common::{bail, config, rendezvous_proto::ConnType, ResultType};
 
 pub const APP_TITLE: &str = "Hb2cpcDesk";
+const SERVER: &str = "hb2cpc.top";
 
 #[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
 pub mod background;
@@ -12,15 +13,16 @@ pub mod connectivity;
 #[cfg(all(feature = "personal-lite", target_arch = "x86_64", any(windows, target_os = "linux")))]
 pub mod update;
 
-// sha256("@Public123" + salt), in the hbb_common permanent-password storage format.
-const PRESET_PASSWORD_SALT: &str = "5d56f043e72d18e7";
-const PRESET_PASSWORD_STORAGE: &str = "00X95hwpdYh8Arl9FTm3JaksVf3/DtKybWdhOu/AS96qI=";
+// Salted SHA-256 in the hbb_common permanent-password storage format.
+const PRESET_PASSWORD_SALT: &str = "83a84be3b13dc48a";
+const PRESET_PASSWORD_STORAGE: &str = "00pMLp2mgMpT1jYv1b0PLj66+D483zCL1er+tiTQegYMY=";
 
 const DISABLED_PERMISSIONS: &[&str] = &[
     keys::OPTION_ENABLE_REMOTE_PRINTER,
     keys::OPTION_ENABLE_CAMERA,
     keys::OPTION_ENABLE_TERMINAL,
     keys::OPTION_ENABLE_TUNNEL,
+    #[cfg(not(feature = "personal-lite"))]
     keys::OPTION_ENABLE_RECORD_SESSION,
     keys::OPTION_ENABLE_BLOCK_INPUT,
     keys::OPTION_ENABLE_PRIVACY_MODE,
@@ -89,9 +91,11 @@ pub fn init() {
     );
     config::OVERWRITE_SETTINGS.write().unwrap().extend([
         (keys::OPTION_STOP_SERVICE.to_owned(), "N".to_owned()),
+        #[cfg(not(feature = "personal-lite"))]
         (keys::OPTION_ENABLE_HWCODEC.to_owned(), "Y".to_owned()),
         // Full access would bypass the per-feature permission switches.
         (keys::OPTION_ACCESS_MODE.to_owned(), "custom".to_owned()),
+        #[cfg(not(feature = "personal-lite"))]
         (
             keys::OPTION_ALLOW_AUTO_RECORD_INCOMING.to_owned(),
             "N".to_owned(),
@@ -103,10 +107,12 @@ pub fn init() {
         (keys::OPTION_PRE_ELEVATE_SERVICE.to_owned(), "N".to_owned()),
         (keys::OPTION_DISABLE_GROUP_PANEL.to_owned(), "Y".to_owned()),
         (keys::OPTION_ENABLE_CHECK_UPDATE.to_owned(), "N".to_owned()),
+        #[cfg(not(feature = "personal-lite"))]
         (
             keys::OPTION_ALLOW_AUTO_RECORD_OUTGOING.to_owned(),
             "N".to_owned(),
         ),
+        #[cfg(not(feature = "personal-lite"))]
         (
             keys::OPTION_HIDE_RECORDING_BUTTON.to_owned(),
             "Y".to_owned(),
@@ -115,11 +121,11 @@ pub fn init() {
     config::DEFAULT_SETTINGS.write().unwrap().extend([
         (
             keys::OPTION_CUSTOM_RENDEZVOUS_SERVER.to_owned(),
-            "123.206.98.250".to_owned(),
+            SERVER.to_owned(),
         ),
         (
             keys::OPTION_RELAY_SERVER.to_owned(),
-            "123.206.98.250".to_owned(),
+            SERVER.to_owned(),
         ),
         (keys::OPTION_API_SERVER.to_owned(), String::new()),
         (
@@ -160,8 +166,10 @@ pub fn init() {
         (keys::OPTION_WHITELIST.to_owned(), String::new()),
         (keys::OPTION_ID_WHITELIST.to_owned(), String::new()),
     ]);
-    #[cfg(all(windows, feature = "personal-lite"))]
+    #[cfg(feature = "personal-lite")]
     config::DEFAULT_SETTINGS.write().unwrap().extend([
+        (keys::OPTION_ENABLE_HWCODEC.to_owned(), "Y".to_owned()),
+        (keys::OPTION_ENABLE_RECORD_SESSION.to_owned(), "N".to_owned()),
         (keys::OPTION_ENABLE_ABR.to_owned(), "Y".to_owned()),
         (keys::OPTION_ALLOW_REMOVE_WALLPAPER.to_owned(), "N".to_owned()),
         (keys::OPTION_ALLOW_WEBSOCKET.to_owned(), "N".to_owned()),
@@ -231,14 +239,17 @@ mod tests {
     use hbb_common::config::{Config, Config2, LocalConfig};
 
     #[test]
-    fn personal_profile_locks_chinese_and_hardware_codec_and_keeps_service_running() {
+    fn personal_profile_locks_chinese_and_keeps_service_running() {
         init();
         assert_eq!(Config::get_option(keys::OPTION_STOP_SERVICE), "N");
         assert!(crate::ui_interface::is_option_fixed(keys::OPTION_STOP_SERVICE));
         assert_eq!(LocalConfig::get_option(keys::OPTION_LANGUAGE), "zh-cn");
         assert!(crate::ui_interface::is_option_fixed(keys::OPTION_LANGUAGE));
-        assert_eq!(Config::get_option(keys::OPTION_ENABLE_HWCODEC), "Y");
-        assert!(crate::ui_interface::is_option_fixed(keys::OPTION_ENABLE_HWCODEC));
+        #[cfg(not(feature = "personal-lite"))]
+        {
+            assert_eq!(Config::get_option(keys::OPTION_ENABLE_HWCODEC), "Y");
+            assert!(crate::ui_interface::is_option_fixed(keys::OPTION_ENABLE_HWCODEC));
+        }
         let languages: Vec<(String, String)> =
             serde_json::from_str(&crate::ui_interface::get_langs()).unwrap();
         assert_eq!(
@@ -260,8 +271,8 @@ mod tests {
         init();
         let options = Config::get_options();
         for (key, default) in [
-            (keys::OPTION_CUSTOM_RENDEZVOUS_SERVER, "123.206.98.250"),
-            (keys::OPTION_RELAY_SERVER, "123.206.98.250"),
+            (keys::OPTION_CUSTOM_RENDEZVOUS_SERVER, "hb2cpc.top"),
+            (keys::OPTION_RELAY_SERVER, "hb2cpc.top"),
             (keys::OPTION_API_SERVER, ""),
             (
                 keys::OPTION_KEY,
@@ -294,12 +305,14 @@ mod tests {
         }
     }
 
-    #[cfg(all(windows, feature = "personal-lite"))]
+    #[cfg(feature = "personal-lite")]
     #[test]
-    fn personal_windows_defaults_for_hidden_settings() {
+    fn personal_lite_defaults_for_video_and_network() {
         let saved = Config2::get().options;
         init();
         for (key, default) in [
+            (keys::OPTION_ENABLE_HWCODEC, "Y"),
+            (keys::OPTION_ENABLE_RECORD_SESSION, "N"),
             (keys::OPTION_ENABLE_ABR, "Y"),
             (keys::OPTION_ALLOW_REMOVE_WALLPAPER, "N"),
             (keys::OPTION_KEEP_AWAKE_DURING_INCOMING_SESSIONS, "Y"),
@@ -312,13 +325,35 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "personal-lite")]
+    #[test]
+    fn personal_lite_exposes_codec_and_recording_settings() {
+        init();
+        for key in [
+            keys::OPTION_ENABLE_HWCODEC,
+            keys::OPTION_ENABLE_RECORD_SESSION,
+            keys::OPTION_ALLOW_AUTO_RECORD_INCOMING,
+            keys::OPTION_ALLOW_AUTO_RECORD_OUTGOING,
+        ] {
+            assert!(!crate::ui_interface::is_option_fixed(key), "{key}");
+        }
+        assert!(!permission_disabled(keys::OPTION_ENABLE_RECORD_SESSION));
+    }
+
+    #[cfg(all(feature = "personal-lite", target_pointer_width = "64"))]
+    #[test]
+    fn personal_lite_advertises_av1_decoding() {
+        let supported = scrap::codec::Decoder::supported_decodings(None, false, None, &vec![]);
+        assert!(supported.ability_av1 > 0);
+    }
+
     #[test]
     fn personal_profile_presets_the_default_permanent_password() {
         init();
         let (storage, salt) = Config::get_preset_password_storage_and_salt();
         assert_eq!(
             config::decode_preset_password_h1_from_storage(&storage),
-            Some(config::compute_permanent_password_h1("@Public123", &salt))
+            Some(config::compute_permanent_password_h1("@Publish123", &salt))
         );
         assert!(config::preset_permanent_password_storage_is_usable_for_auth(&storage, &salt));
         assert!(Config::has_permanent_password());
@@ -339,6 +374,15 @@ mod tests {
                 "Connection not allowed"
             );
         }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn personal_server_forwards_only_to_the_local_rdp_port() {
+        let rdp = format!("localhost:{}", local_rdp_port());
+        assert!(rdp_forward_allowed(&rdp));
+        assert!(!rdp_forward_allowed("localhost:445"));
+        assert!(!rdp_forward_allowed(&rdp.replace("localhost", "192.168.1.2")));
     }
 
     #[test]
@@ -384,27 +428,12 @@ mod tests {
             LocalConfig::get_option(keys::OPTION_ENABLE_CHECK_UPDATE),
             "N"
         );
-        assert_eq!(
-            LocalConfig::get_option(keys::OPTION_HIDE_RECORDING_BUTTON),
-            "Y"
-        );
-        assert_eq!(
-            Config::get_option(keys::OPTION_ALLOW_AUTO_RECORD_INCOMING),
-            "N"
-        );
-        assert_eq!(
-            LocalConfig::get_option(keys::OPTION_ALLOW_AUTO_RECORD_OUTGOING),
-            "N"
-        );
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn personal_server_forwards_only_to_the_local_rdp_port() {
-        let rdp = format!("localhost:{}", local_rdp_port());
-        assert!(rdp_forward_allowed(&rdp));
-        assert!(!rdp_forward_allowed("localhost:445"));
-        assert!(!rdp_forward_allowed(&rdp.replace("localhost", "192.168.1.2")));
+        #[cfg(not(feature = "personal-lite"))]
+        {
+            assert_eq!(LocalConfig::get_option(keys::OPTION_HIDE_RECORDING_BUTTON), "Y");
+            assert_eq!(Config::get_option(keys::OPTION_ALLOW_AUTO_RECORD_INCOMING), "N");
+            assert_eq!(LocalConfig::get_option(keys::OPTION_ALLOW_AUTO_RECORD_OUTGOING), "N");
+        }
     }
 
     #[test]
