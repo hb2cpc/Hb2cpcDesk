@@ -29,6 +29,7 @@ pub const OPTION_TEXTURE_RENDER: &str = "use-texture-render";
 // "failed-*" flips the texture-render default to opt-in on this machine.
 pub const OPTION_TEXTURE_RENDER_HEALTH: &str = "texture-render-health";
 pub const OPTION_ALLOW_D3D_RENDER: &str = "allow-d3d-render";
+pub const OPTION_PERSONAL_HARDWARE_RENDER: &str = "personal-hardware-render";
 pub const OPTION_ENABLE_CHECK_UPDATE: &str = "enable-check-update";
 pub const OPTION_ALLOW_AUTO_UPDATE: &str = "allow-auto-update";
 pub const OPTION_SYNC_AB_WITH_RECENT_SESSIONS: &str = "sync-ab-with-recent-sessions";
@@ -228,6 +229,7 @@ pub const KEYS_LOCAL_SETTINGS: &[&str] = &[
     OPTION_ENABLE_OPEN_NEW_CONNECTIONS_IN_TABS,
     OPTION_TEXTURE_RENDER,
     OPTION_ALLOW_D3D_RENDER,
+    OPTION_PERSONAL_HARDWARE_RENDER,
     OPTION_SYNC_AB_WITH_RECENT_SESSIONS,
     OPTION_SYNC_AB_TAGS,
     OPTION_FILTER_AB_BY_INTERSECTION,

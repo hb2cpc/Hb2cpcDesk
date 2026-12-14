@@ -186,6 +186,10 @@ class Header: Reactor.Component {
             <div .pt-sep />
             <div .pt-btn #display>{pt_icon("M3 5h18v11H3zM8 20h8M12 16v4")}<span>显示</span></div>
             {file_enabled ? <div .pt-btn #pt-transfer>{pt_icon("M3 6h6l2 2h10v11H3zM12 11v5M9.5 13.5L12 11l2.5 2.5")}<span>传文件</span></div> : ""}
+            {recording_enabled && show_recording_button ? <div class={recording ? "pt-btn active" : "pt-btn"} #recording
+                title={recording ? "停止录制" : "开始录制"}>
+                {pt_icon("M3 6h13v12H3zM16 10l5-3v10l-5-3")}<span>{recording ? "录制中" : "录屏"}</span>
+            </div> : ""}
             <div .pt-btn #action>{pt_icon("M13 3L5 14h6l-1 7 8-11h-6z")}<span>操作</span></div>
             {keyboard_enabled ? <div .pt-btn #keyboard title="键盘模式">{pt_icon("M3 7h18v10H3zM7 10.5h.01M10.5 10.5h.01M14 10.5h.01M17 10.5h.01M8 14h8")}</div> : ""}
             {is_osx || is_xfce ? "" : <div .pt-btn #fullscreen title="全屏">{pt_icon("M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5")}</div>}
@@ -195,7 +199,7 @@ class Header: Reactor.Component {
         </div>;
     }
 
-    function renderPersonalDisplayPop(cursor_embedded, is_file_copy_paste_supported) {
+    function renderPersonalDisplayPop(cursor_embedded, is_file_copy_paste_supported, codecs) {
         return <popup>
             <menu.context #display-options>
                 <li #adaptive type="view-style"><span>{svg_checkmark}</span>适应窗口</li>
@@ -205,6 +209,13 @@ class Header: Reactor.Component {
                 <li #balanced type="image-quality"><span>{svg_checkmark}</span>均衡</li>
                 <li #low type="image-quality"><span>{svg_checkmark}</span>流畅优先</li>
                 <li #custom type="image-quality"><span>{svg_checkmark}</span>自定义画质…</li>
+                <div .separator />
+                <li #auto type="codec-preference"><span>{svg_checkmark}</span>编解码 · 自动</li>
+                {codecs[0] ? <li #vp8 type="codec-preference"><span>{svg_checkmark}</span>VP8</li> : ""}
+                <li #vp9 type="codec-preference"><span>{svg_checkmark}</span>VP9</li>
+                {codecs[1] ? <li #av1 type="codec-preference"><span>{svg_checkmark}</span>AV1</li> : ""}
+                {codecs[2] ? <li #h264 type="codec-preference"><span>{svg_checkmark}</span>H.264</li> : ""}
+                {codecs[3] ? <li #h265 type="codec-preference"><span>{svg_checkmark}</span>H.265</li> : ""}
                 <div .separator />
                 {!cursor_embedded && <li #show-remote-cursor .toggle-option><span>{svg_checkmark}</span>{translate('Show remote cursor')}</li>}
                 {audio_enabled ? <li #disable-audio .toggle-option><span>{svg_checkmark}</span>{translate('Mute')}</li> : ""}
@@ -259,7 +270,7 @@ class Header: Reactor.Component {
             is_file_copy_paste_supported = handler.has_file_clipboard() && pi.platform_additions?.has_file_clipboard;
         }
 
-        if (personal_ui) return this.renderPersonalDisplayPop(cursor_embedded, is_file_copy_paste_supported);
+        if (personal_ui) return this.renderPersonalDisplayPop(cursor_embedded, is_file_copy_paste_supported, codecs);
         return <popup>
             <menu.context #display-options>
                 <li #adjust-window style="display:none">{translate('Adjust Window')}</li> 
@@ -399,7 +410,7 @@ class Header: Reactor.Component {
         me.popup(menu);
     }
 
-    event click $(span#recording) (_, me) {
+    event click $(#recording) (_, me) {
         header.update();
         handler.record_screen(!recording)
     }

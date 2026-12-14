@@ -70,12 +70,22 @@ pub fn start(args: &mut [String]) {
             }
         }
     }
+    #[cfg(all(windows, feature = "personal-lite"))]
+    let hardware_render = matches!(args.first().map(String::as_str), Some("--connect" | "--play"))
+        && LocalConfig::get_option(base::config::keys::OPTION_PERSONAL_HARDWARE_RENDER) == "Y"
+        && sciter::set_options(sciter::RuntimeOptions::GfxLayer(sciter::GFX_LAYER::D2D))
+            .map_err(|err| log::warn!("Sciter Direct2D initialization failed: {err:?}"))
+            .is_ok();
+    #[cfg(all(windows, not(feature = "personal-lite")))]
+    let hardware_render = false;
     // https://github.com/c-smile/sciter-sdk/blob/master/include/sciter-x-types.h
     // https://github.com/rustdesk/rustdesk/issues/132#issuecomment-886069737
     #[cfg(windows)]
-    allow_err!(sciter::set_options(sciter::RuntimeOptions::GfxLayer(
-        sciter::GFX_LAYER::WARP
-    )));
+    if !hardware_render {
+        allow_err!(sciter::set_options(sciter::RuntimeOptions::GfxLayer(
+            sciter::GFX_LAYER::WARP
+        )));
+    }
     use sciter::SCRIPT_RUNTIME_FEATURES::*;
     allow_err!(sciter::set_options(sciter::RuntimeOptions::ScriptFeatures(
         ALLOW_FILE_IO as u8 | ALLOW_SOCKET_IO as u8 | ALLOW_EVAL as u8 | ALLOW_SYSINFO as u8
@@ -84,7 +94,7 @@ pub fn start(args: &mut [String]) {
     #[cfg(windows)]
     allow_err!(sciter::set_options(sciter::RuntimeOptions::UxTheming(true)));
     frame.set_title(&crate::get_app_name());
-    #[cfg(all(windows, feature = "personal-lite"))]
+    #[cfg(feature = "personal-lite")]
     frame.set_title(crate::personal::APP_TITLE);
     #[cfg(all(windows, feature = "personal-lite"))]
     if args.is_empty() {
@@ -182,9 +192,21 @@ pub fn start(args: &mut [String]) {
         };
         #[cfg(feature = "personal-lite")]
         let html = crate::personal::decorate_html(html);
+        #[cfg(all(windows, feature = "personal-lite"))]
+        let html = if page == "index.html" {
+            html.replacen(
+                "<html ",
+                &format!("<html window-frame=\"extended\" window-icon=\"{}\" ", get_icon()),
+                1,
+            )
+        } else {
+            html
+        };
         frame.load_html(html.as_bytes(), Some(page));
         #[cfg(all(windows, feature = "personal-lite"))]
-        crate::platform::windows::set_personal_title_bar(crate::personal::is_dark_theme());
+        if page != "index.html" {
+            crate::platform::windows::set_personal_title_bar(crate::personal::is_dark_theme());
+        }
     }
     #[cfg(not(feature = "inline"))]
     frame.load_file(&format!(
@@ -281,6 +303,51 @@ impl UI {
         get_local_option(key)
     }
 
+    fn personal_default_codec(&self) -> String {
+        #[cfg(feature = "personal-lite")]
+        return hbb_common::config::UserDefaultConfig::load()
+            .get(base::config::keys::OPTION_CODEC_PREFERENCE);
+        #[allow(unreachable_code)]
+        String::new()
+    }
+
+    fn set_personal_default_codec(&self, _value: String) {
+        #[cfg(feature = "personal-lite")]
+        hbb_common::config::UserDefaultConfig::load()
+            .set(base::config::keys::OPTION_CODEC_PREFERENCE.to_owned(), _value);
+    }
+
+    fn personal_background(&self) -> String {
+        #[cfg(feature = "personal-lite")]
+        return crate::personal::background::load();
+        #[allow(unreachable_code)]
+        String::new()
+    }
+
+    fn change_personal_background(&self, _source: String) -> Value {
+        #[cfg(feature = "personal-lite")]
+        return match crate::personal::background::change(&_source) {
+            Ok(url) => Value::from_iter([url, String::new()]),
+            Err(err) => Value::from_iter([String::new(), err.to_string()]),
+        };
+        #[allow(unreachable_code)]
+        Value::null()
+    }
+
+    fn personal_server_test(&self, _start: bool) -> String {
+        #[cfg(feature = "personal-lite")]
+        return crate::personal::connectivity::test_servers(_start);
+        #[allow(unreachable_code)]
+        String::new()
+    }
+
+    fn personal_update(&self, _action: String) -> String {
+        #[cfg(all(feature = "personal-lite", target_arch = "x86_64", any(windows, target_os = "linux")))]
+        return crate::personal::update::handle(&_action);
+        #[allow(unreachable_code)]
+        String::new()
+    }
+
     fn set_personal_autostart(&self, _enable: bool) {
         #[cfg(all(windows, feature = "personal-lite"))]
         crate::platform::windows::set_personal_autostart(_enable);
@@ -312,11 +379,6 @@ impl UI {
         return crate::platform::linux::is_system_dark_theme();
         #[allow(unreachable_code)]
         false
-    }
-
-    fn set_title_bar_theme(&self, _dark: bool) {
-        #[cfg(all(windows, feature = "personal-lite"))]
-        crate::platform::windows::set_personal_title_bar(_dark);
     }
 
     fn set_local_option(&self, key: String, value: String) {
@@ -875,12 +937,17 @@ impl sciter::EventHandler for UI {
         fn get_options();
         fn get_option(String);
         fn get_local_option(String);
+        fn personal_default_codec();
+        fn set_personal_default_codec(String);
+        fn personal_background();
+        fn change_personal_background(String);
+        fn personal_update(String);
+        fn personal_server_test(bool);
         fn set_personal_autostart(bool);
         fn is_personal_service_installed();
         fn uninstall_personal_service();
         fn quit_personal();
         fn is_system_dark_theme();
-        fn set_title_bar_theme(bool);
         fn set_local_option(String, String);
         fn get_peer_option(String, String);
         fn peer_has_password(String);

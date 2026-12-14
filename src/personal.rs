@@ -3,6 +3,12 @@ use hbb_common::{bail, config, rendezvous_proto::ConnType, ResultType};
 
 pub const APP_TITLE: &str = "Hb2cpcDesk";
 
+#[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+pub mod background;
+
+#[cfg(all(feature = "personal-lite", not(feature = "flutter")))]
+pub mod connectivity;
+
 #[cfg(all(feature = "personal-lite", target_arch = "x86_64", any(windows, target_os = "linux")))]
 pub mod update;
 

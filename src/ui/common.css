@@ -492,33 +492,39 @@ div.user-session select {
 }
 
 html.personal-window {
-    var(accent): #1d64e0;
-    var(button): #2470f0;
-    var(gray-bg): #f3f5f8;
+    var(accent): #174eb7;
+    var(button): #245fce;
+    var(gray-bg): #f4f4f4;
     var(bg): #ffffff;
-    var(border): #e1e6ed;
-    var(hover-border): #b9c3d1;
-    var(text): #1b2330;
-    var(light-text): #5a6677;
-    var(lighter-text): #8792a2;
-    var(placeholder): #a3adbb;
-    var(menu-hover): #e8f0fe;
-    var(soft): #f6f8fb;
+    var(border): #e7e7e7;
+    var(hover-border): #b4b4b4;
+    var(text): #202020;
+    var(light-text): #505050;
+    var(lighter-text): #686868;
+    var(placeholder): #767676;
+    var(menu-hover): #ededed;
+    var(soft): #f5f5f5;
+    var(positive): #24835e;
+    var(danger): #b33d40;
+    font-family: "Segoe UI", "Microsoft YaHei UI", "Noto Sans CJK SC", sans-serif;
+    font-variant-numeric: tabular-nums;
 }
 
 html.personal-window.darktheme {
-    var(accent): #5b95ff;
-    var(button): #3a7bf2;
-    var(gray-bg): #14171c;
-    var(bg): #1d2128;
-    var(border): #2e343e;
-    var(hover-border): #4a5361;
-    var(text): #e9edf3;
-    var(light-text): #aab3c0;
-    var(lighter-text): #7f8998;
-    var(placeholder): #5f6876;
-    var(menu-hover): #263449;
-    var(soft): #232831;
+    var(accent): #90b6ff;
+    var(button): #3268cf;
+    var(gray-bg): #151515;
+    var(bg): #212121;
+    var(border): #323232;
+    var(hover-border): #616161;
+    var(text): #f4f4f4;
+    var(light-text): #cdcdcd;
+    var(lighter-text): #ababab;
+    var(placeholder): #a1a1a1;
+    var(menu-hover): #393939;
+    var(soft): #2c2c2c;
+    var(positive): #67bc94;
+    var(danger): #f38c8c;
 }
 
 html.personal-window popup, html.personal-window select > popup {
@@ -578,6 +584,29 @@ html.personal-window menu.context li:hover {
     background: color(menu-hover);
 }
 
+/* Clicking the RDP pencil leaves its item :current, which Sciter paints with the system highlight */
+html.personal-window menu.context li:current {
+    background: transparent;
+    color: color(text);
+}
+
+html.personal-window menu.context li:current:hover {
+    background: color(menu-hover);
+}
+
+html.personal-window menu.context li#rdp span.link {
+    text-decoration: none;
+}
+
+html.personal-window menu.context li#rdp span.link svg {
+    size: 12px;
+    fill: color(light-text);
+}
+
+html.personal-window menu.context li#rdp span.link:hover svg {
+    fill: color(accent);
+}
+
 html.personal-window menu.context li:disabled {
     color: color(lighter-text);
     background: transparent;
@@ -592,8 +621,7 @@ html.personal-window menu li svg.checkmark {
     fill: color(accent);
 }
 
-html.personal-window li#tunnel,
-html.personal-window menu#remote-context li#rdp {
+html.personal-window li#tunnel {
     display: none !important;
 }
 
@@ -606,7 +634,8 @@ html.personal-window div#msgbox > div > div:nth-child(2) > div {
 html.personal-window div#msgbox .caption {
     height: 40px;
     line-height: 40px;
-    color: #ffffff;
+    color: color(text);
+    background: color(soft) !important;
     font-size: 14px;
 }
 
@@ -631,6 +660,14 @@ html.personal-window div#msgbox div.password svg {
 html.personal-window div#msgbox input:focus {
     border-color: color(accent);
     outline: none;
+}
+
+html.personal-window div#msgbox input:empty {
+    color: color(placeholder);
+}
+
+html.personal-window div#msgbox div.set-password {
+    padding-bottom: 16px;
 }
 
 html.personal-window div#msgbox button.button {
@@ -673,6 +710,10 @@ html.personal-window.darktheme button.window#minimize div {
 
 html.personal-window.darktheme button.window#maximize div {
     border-color: color(text);
+}
+
+html.personal-window.darktheme button.window#maximize.restore div {
+    filter: invert(100%);
 }
 
 html.personal-window.darktheme button.window#close div {

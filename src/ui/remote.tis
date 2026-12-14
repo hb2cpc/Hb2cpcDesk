@@ -111,6 +111,7 @@ var entered = false;
 if (!is_file_transfer && !is_port_forward) {
     self.onKey = function(evt) {
         if (!entered) return false;
+        if (self.attributes.hasClass("personal-window") && $(#msgbox input[name=password])) return false;
         // so that arrow key not move scrollbar
         return true; 
     }
@@ -319,6 +320,7 @@ function handler.onMouse(evt)
         mask = 1;
         break;
       case Event.MOUSE_ENTER:
+        if (self.attributes.hasClass("personal-window") && !display_width) return false;
         entered = true;
         stdout.println("enter");
         handler.enter(handler.get_keyboard_mode());

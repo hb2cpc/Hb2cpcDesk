@@ -157,7 +157,7 @@ html.personal-window header .window-toolbar {
 }
 
 html.personal-window body {
-  background: #121418;
+  background: #141414;
 }
 
 html.personal-window button.window {
@@ -187,12 +187,11 @@ html.personal-window button.window#maximize {
   width: max-content;
   flow: horizontal;
   vertical-align: middle;
-  border-spacing: 6px;
+  border-spacing: 8px;
   height: 28px;
-  padding: 0 12px 0 8px;
-  border-radius: 14px;
+  padding: 0 8px;
+  border-radius: 8px;
   background: color(soft);
-  border: 1px solid color(border);
 }
 
 .pt-secure svg {
@@ -201,7 +200,8 @@ html.personal-window button.window#maximize {
 
 .pt-peer-id {
   width: max-content;
-  font-weight: 700;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: color(text);
 }
 
@@ -233,9 +233,9 @@ html.personal-window header .pt-screens #screen {
   width: max-content;
   flow: horizontal;
   vertical-align: middle;
-  border-spacing: 6px;
+  border-spacing: 8px;
   height: 30px;
-  padding: 0 9px;
+  padding: 0 8px;
   border-radius: 8px;
   color: color(light-text);
   cursor: pointer;
@@ -270,5 +270,5 @@ svg.pt-icon {
 }
 
 html.personal-window div#video-wrapper {
-  background: #121418;
+  background: #141414;
 }

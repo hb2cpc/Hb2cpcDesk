@@ -292,7 +292,7 @@ div.tab-arrows span:active {
 html.personal-window body {
     background: color(bg);
     color: color(text);
-    font: 13px "Microsoft YaHei UI", "Segoe UI", sans-serif;
+    font-size: 13px;
 }
 
 html.personal-window div.left-panel {
@@ -409,15 +409,15 @@ html.personal-window div.tab-arrows {
 
 .pc-wrap {
     size: *;
-    padding: 14px 16px;
-    border-spacing: 14px;
+    padding: 16px;
+    border-spacing: 8px;
     background: color(bg);
 }
 
 .pc-peer {
     flow: horizontal;
     vertical-align: middle;
-    border-spacing: 12px;
+    border-spacing: 16px;
     height: *;
 }
 
@@ -426,8 +426,8 @@ html.personal-window div.tab-arrows {
     size: 44px;
     min-width: 44px;
     border-radius: 12px;
-    background: linear-gradient(top left, #458dff, #124cc0);
-    color: #ffffff;
+    background: color(soft);
+    color: color(text);
     font: bold 20px "Segoe UI", "Microsoft YaHei UI", sans-serif;
     line-height: 44px;
     text-align: center;
@@ -460,11 +460,14 @@ img.pc-avatar {
 }
 
 .pc-status #time {
-    margin-left: 4px;
+    display: inline-block;
+    margin-left: 8px;
+    font-family: Consolas, monospace;
+    font-variant-numeric: tabular-nums;
 }
 
 .pc-status.on {
-    color: #22a559;
+    color: color(positive);
 }
 
 .pc-status.wait {
@@ -482,6 +485,6 @@ img.pc-avatar {
 }
 
 html.personal-window .pc-actions button#disconnect {
-    background: #e5484d;
-    border-color: #e5484d;
+    background: #ad3438;
+    border-color: #ad3438;
 }

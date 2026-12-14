@@ -19,6 +19,15 @@ div#quality-monitor {
     border: 0.5px solid azure;
 }
 
+#connection-diagnostic-report {
+    font: inherit;
+    line-height: 1.45em;
+    white-space: pre-wrap;
+    margin: 0 0 8px;
+    max-height: 178px;
+    overflow-y: auto;
+}
+
 video#handler {
     behavior: native-remote video;
     size: *;

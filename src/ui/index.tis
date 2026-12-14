@@ -12,7 +12,19 @@ const disable_installation = handler.is_disable_installation();
 const disable_account = handler.is_disable_account();
 const disable_settings = handler.is_disable_settings();
 const personal_mode = handler.get_builtin_option("personal-mode") == "Y";
+var personalBackground = personal_mode ? handler.personal_background() || "" : "";
 const personal_app_name = "Hb2cpcDesk";
+var personalVersion = personal_mode ? JSON.parse(handler.personal_update("startup") || "null") : null;
+
+function personalUpdateBusy() {
+    return personalVersion && (personalVersion.update.state == "checking" || personalVersion.update.state == "downloading");
+}
+
+function personalUpdateAction(action) {
+    personalVersion = JSON.parse(handler.personal_update(action));
+    if (action != "status" || !personalUpdateBusy()) app.update();
+}
+
 if (personal_mode) self.attributes.toggleClass("personal-window", true);
 const is_custom_client = handler.is_custom_client();
 const disable_ab = handler.is_disable_ab();
@@ -26,6 +38,8 @@ const disable_change_id = handler.get_builtin_option("disable-change-id") == "Y"
 // html min-width, min-height not working on mac, below works for all
 if (incoming_only) {
   view.windowMinSize = (scaleIt(incoming_only_width), scaleIt((handler.is_installed() || disable_installation) ? 300 : 390));
+} else if (personal_mode) {
+  view.windowMinSize = (560, 300);
 } else {
   view.windowMinSize = (scaleIt(560), scaleIt(300));
 }
@@ -69,10 +83,43 @@ function get_msgbox_width(width=500) {
     return width;
 }
 
+function testPersonalServers() {
+    function row(label, result) {
+        return <div .server-test-row>
+            <div .server-test-summary>
+                <div .server-test-label>{label}</div>
+                <div .personal-row-tip>{result.host}{result.address ? "  ·  " + result.address : ""}</div>
+            </div>
+            <div class={result.ok ? "passed" : "failed"} title={result.detail}>{result.detail}</div>
+        </div>;
+    }
+    var report = handler.personal_server_test(true);
+    msgbox("custom-nocancel", "服务器连通性测试",
+        <div #personal-server-test>正在测试已保存的 ID 和中继服务器…</div>,
+        "", null, 265, get_msgbox_width());
+    self.timer(150ms, function() {
+        var panel = $(#personal-server-test);
+        if (!panel) return false;
+        if (!report) report = handler.personal_server_test(false);
+        if (!report) return true;
+        var result = JSON.parse(report);
+        if (result.error) panel.text = result.error;
+        else panel.content(<div>
+            {row("ID 服务器", result.id)}
+            {row("中继服务器", result.relay)}
+            <div .personal-row-tip>中继仅检查 TCP 端口。代理可能返回虚拟 IP，多个域名也可能指向同一台服务器。</div>
+        </div>);
+        return false;
+    });
+}
+
 class ConnectStatus: Reactor.Component {
     function render() {
+        var tip = "点击测试 ID 和中继服务器";
+        if (personal_mode && !service_stopped && connect_status == -1)
+            tip = translate("not_ready_status") + "，" + tip;
         return
-            <div .connect-status>
+            <div .connect-status title={personal_mode ? tip : ""}>
                 <span class={"connect-status-icon connect-status" + (service_stopped ? 0 : connect_status)} />
                 {this.getConnectStatusStr()}
                 {service_stopped ? <span .link #start-service>{translate('Start service')}</span> : ""}
@@ -83,7 +130,7 @@ class ConnectStatus: Reactor.Component {
         if (service_stopped) {
             return translate("Service is not running");
         } else if (connect_status == -1) {
-            return translate('not_ready_status');
+            return personal_mode ? "未就绪" : translate('not_ready_status');
         } else if (connect_status == 0) {
             return translate('connecting_status');
         }
@@ -386,15 +433,17 @@ function open_custom_server_dialog() {
     var old_api = configOptions["api-server"] || "";
     var old_id = configOptions["custom-rendezvous-server"] || "";
     var old_key = configOptions["key"] || "";
-    msgbox("custom-server", "ID/Relay Server", "<div .form .set-password .server-config-form> \
-            <div><span>" + translate("ID Server") + ": </span><input|text .outline-focus name='id' value='" + old_id + "' /></div> \
-            <div><span>" + translate("Relay Server") + ": </span><input|text name='relay' value='" + old_relay + "' /></div> \
-            <div><span>" + translate("API Server") + ": </span><input|text name='api' value='" + old_api + "' /></div> \
-            <div><span>" + translate("Key") + ": </span><input|text name='key' value='" + old_key + "' /></div> \
+    var suffix = personal_mode ? "" : ": ";
+    msgbox("custom-server", "ID/Relay Server", "<div .form .set-password .server-config-form .settings-form> \
+            <div><span>" + translate("ID Server") + suffix + "</span><input|text .outline-focus name='id' value='" + old_id + "' /></div> \
+            <div><span>" + translate("Relay Server") + suffix + "</span><input|text name='relay' value='" + old_relay + "' /></div> \
+            <div><span>" + translate("API Server") + suffix + "</span><input|text name='api' value='" + old_api + "' /></div> \
+            <div><span>" + translate("Key") + suffix + "</span><input|text name='key' value='" + old_key + "' /></div> \
             </div> \
             " + (personal_mode ? "<div .server-config-actions> \
-            <button .button .outline .custom-event #server-config-copy>复制配置</button> \
-            <button .button .outline .custom-event #server-config-paste>粘贴导入</button> \
+            <button .custom-event #server-config-copy><svg .personal-svg viewBox='0 0 24 24'><path d='M9 9h10v12H9zM5 15V3h10v2'/></svg><span>复制配置</span></button> \
+            <button .custom-event #server-config-paste><svg .personal-svg viewBox='0 0 24 24'><path d='M9 3h6v4H9zM9 5H5v16h14V5h-4M12 10v7m-3-3 3 3 3-3'/></svg><span>粘贴导入</span></button> \
+            <span #server-config-status /> \
             </div>" : ""), "", function(res=null, show_progress) {
                 if (res instanceof Element) {
                     handle_server_config_action(res);
@@ -427,7 +476,7 @@ function open_custom_server_dialog() {
                 configOptions["key"] = key;
                 handler.set_options(configOptions);
                 if (typeof show_progress === 'function') show_progress(-1);
-            }, personal_mode ? 340 : 260, get_msgbox_width());
+            }, personal_mode ? 300 : 260, get_msgbox_width());
 }
 
 // Copy / paste-import in the same shared string the official client exports, so a server
@@ -436,9 +485,9 @@ function open_custom_server_dialog() {
 function handle_server_config_action(button) {
     function field(name) { return $(div.server-config-form input[name={name}]); }
     function flash(text) {
-        var label = button.text;
-        button.text = text;
-        self.timer(1500ms, function() { button.text = label; });
+        var status = $(#server-config-status);
+        status.text = text;
+        status.timer(1800ms, function() { status.text = ""; });
     }
     if (button.id == "server-config-copy") {
         var text = handler.encode_server_config(field("id").value, field("relay").value,
@@ -449,7 +498,7 @@ function handle_server_config_action(button) {
     }
     var config = handler.decode_server_config(view.clipboard(#get, #text) || "");
     if (!config.host) {
-        flash("剪贴板里没有有效配置");
+        flash("剪贴板无有效配置");
         return;
     }
     field("id").value = config.host;
@@ -543,7 +592,6 @@ function updateTheme() {
         // disable dark theme
         root_element.attributes.toggleClass("darktheme", false);
     }
-    if (personal_mode) handler.set_title_bar_theme(isDarkTheme());
 }
 
 function watchSystemTheme() {
@@ -764,7 +812,7 @@ function editDirectAccessPort() {
 }
 
 function personal_icon(d) {
-    return <svg .personal-svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d={d} /></svg>;
+    return <svg .personal-svg viewBox="0 0 24 24" fill="none" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d={d} /></svg>;
 }
 
 class App: Reactor.Component
@@ -829,22 +877,25 @@ class App: Reactor.Component
             <header .personal-header>
                 {settings ?
                     <div .personal-icon-button #open-settings title="返回">{personal_icon("M15 18l-6-6 6-6")}<span>返回</span></div> :
-                    <div .personal-brand>
-                        <img .personal-logo src={handler.get_icon()} />
-                        <span>{personal_app_name}</span>
-                    </div>}
-                {settings ? <div .personal-page-title>设置</div> : <div .personal-spacer />}
-                <ConnectStatus @{this.connect_status} />
+                    <img .personal-logo role="window-icon" src={handler.get_icon()} />}
+                <caption role="window-caption">{settings ? "" : personal_app_name}</caption>
                 {!settings && <div .personal-icon-button #open-settings title={translate("Settings")}>
                     {personal_icon("M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1M13 7a2 2 0 1 0 4 0a2 2 0 1 0-4 0M7 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M15 17a2 2 0 1 0 4 0a2 2 0 1 0-4 0")}
-                    <span>{translate("Settings")}</span>
+                    <span>{personalVersion && personalVersion.update.state == "available" ?
+                        "设置 · 发现新版本 " + personalVersion.update.release.version : translate("Settings")}</span>
+                </div>}
+                <ConnectStatus @{this.connect_status} />
+                {is_win && <div .window-buttons>
+                    <button.window tabindex="-1" role="window-minimize" #minimize><div /></button>
+                    <button.window tabindex="-1" role="window-maximize" #maximize><div /></button>
+                    <button.window tabindex="-1" role="window-close" #close><div /></button>
                 </div>}
             </header>
             <div .personal-home style={settings ? "display:none" : ""}>
                 <div .personal-cards>
                     {!outgoing_only && <section .personal-card .personal-device>
                         <div .personal-card-head>
-                            <div .personal-card-title>本机ID</div>
+                            <div .personal-card-title>本机 ID</div>
                             {key_confirmed ? <div .personal-icon-button .personal-copy #personal-copy title="复制 ID 和密码">
                                 {personal_icon("M9 9h10v12H9zM5 15V3h10v2")}<span>复制</span>
                             </div> : ""}
@@ -855,19 +906,22 @@ class App: Reactor.Component
                     </section>}
                     {!incoming_only && <section .personal-card .personal-connect>
                         <div .personal-card-head>
-                            <div .personal-card-title>远程ID或IP</div>
+                            <div .personal-card-title>远程 ID 或 IP</div>
                         </div>
                         <div .personal-field>
                             <ID @{this.remote_id} />
-                            <div .personal-field-button #personal-paste title="粘贴（本机ID卡片复制出的内容会同时填入密码）">
+                            <div .personal-field-button #personal-paste title="粘贴 ID 和随附的密码">
                                 {personal_icon("M9 4h6v3H9zM9 5H6v16h12V5h-3")}
                             </div>
                         </div>
-                        <div .personal-field>
-                            <input type="password" .personal-pw #personal-pw novalue="密码（可选）" style={this.showPw ? "display:none" : ""} />
-                            <input type="text" .personal-pw #personal-pw-text novalue="密码（可选）" style={this.showPw ? "" : "display:none"} />
+                        <div .personal-field #personal-password-field>
+                            <input type="password" .personal-pw #personal-pw novalue="密码（可选）" />
+                            <input type="text" .personal-pw #personal-pw-text novalue="密码（可选）" />
                             <div .personal-field-button #personal-pw-toggle title="显示/隐藏密码">
-                                {personal_icon(this.showPw ? "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0" : "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M4 4l16 16")}
+                                <svg .personal-svg viewBox="0 0 24 24" stroke-width="1.75" stroke-linecap="round">
+                                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0" />
+                                    <path .password-eye-slash d="M4 4l16 16" />
+                                </svg>
                             </div>
                         </div>
                         <div .personal-connect-row>
@@ -902,6 +956,8 @@ class App: Reactor.Component
         var devices = ["System Sound"].concat(handler.get_sound_inputs());
         var showPassword = !outgoing_only && !disable_settings && !disable_change_permanent_password;
         var showServer = !disable_settings && !hide_server_settings;
+        var codec = handler.personal_default_codec();
+        var serviceRecording = is_win && !outgoing_only && handler.is_personal_service_installed();
         return <div .personal-section>
             <div .personal-group-title>{translate("General")}</div>
             <div .personal-group>
@@ -910,42 +966,75 @@ class App: Reactor.Component
                     <button class={theme == "light" ? "selected" : ""} #personal-light>浅色</button>
                     <button class={theme == "dark" ? "selected" : ""} #personal-dark>深色</button>
                 </div>)}
+                {this.renderRow("背景图片", "", <div .personal-background-actions>
+                    <button .button .outline #personal-background-choose>选择图片</button>
+                    {personalBackground && <button .button .outline #personal-background-reset>恢复默认</button>}
+                </div>)}
                 {is_win && this.renderRow("开机自动启动", "",
                     this.renderSwitch("personal-autostart", handler.get_local_option("personal-autostart") != "N", false))}
                 {is_win && handler.is_personal_service_installed() && <div .personal-row .personal-danger-row>
                     <div .personal-row-text>
                         <div .personal-row-title>卸载服务</div>
-                        <div .personal-row-tip>结束支持时使用：删除后台服务和开机自启并退出，不在这台电脑上留下任何常驻程序</div>
+                        <div .personal-row-tip>移除后台服务和开机启动项，然后退出程序</div>
                     </div>
                     <button .button .outline #personal-uninstall>卸载</button>
                 </div>}
             </div>
-            <div .personal-group-title>{translate("Audio Input")}</div>
+            {showPassword && [
+                <div .personal-group-title>安全</div>,
+                <div .personal-group>
+                    {this.renderRow(translate("Set permanent password"), "",
+                        <button .button .outline #personal-password>设置</button>)}
+                </div>]}
+            <div .personal-group-title>网络</div>
             <div .personal-group>
-                {this.renderRow(translate("Audio Input"), "", <select #personal-audio disabled={disable_settings || handler.is_option_fixed("audio-input")}>
+                {showServer && this.renderRow(translate("ID/Relay Server"), "",
+                    <button .button .outline #personal-server>修改</button>)}
+                {this.renderSettingToggle("enable-udp-punch", "启用 UDP 打洞", true)}
+            </div>
+            <div .personal-group-title>画面与性能</div>
+            <div .personal-group>
+                {!incoming_only && this.renderRow("默认编解码", "",
+                    <select #personal-codec disabled={disable_settings || handler.is_option_fixed("codec-preference")}>
+                        {["auto", "vp8", "vp9", "av1", "h264", "h265"].map(function(value) {
+                            return <option value={value} selected={codec == value}>
+                                {value == "auto" ? "自动" : value == "h264" ? "H.264" : value == "h265" ? "H.265" : value.toUpperCase()}
+                            </option>;
+                        })}
+                    </select>)}
+                {(handler.has_hwcodec() || handler.has_vram()) && this.renderSettingToggle("enable-hwcodec", "启用硬件编解码")}
+                {!outgoing_only && this.renderSettingToggle("enable-abr", "自适应码率")}
+                {is_win && !outgoing_only && this.renderSettingToggle("enable-directx-capture", "使用 DirectX 捕获屏幕")}
+                {is_win && !incoming_only && this.renderSettingToggle("personal-hardware-render", "使用 Direct2D 硬件渲染", true)}
+            </div>
+            <div .personal-group-title>音频</div>
+            <div .personal-group>
+                {this.renderRow("输入设备", "", <select #personal-audio disabled={disable_settings || handler.is_option_fixed("audio-input")}>
                     {devices.map(function(name) { return <option value={name} selected={name == audio}>{translate(name)}</option>; })}
                 </select>)}
                 {this.renderOption("enable-audio", "Mute", handler.get_option("enable-audio") == "N")}
             </div>
-            {(showPassword || showServer) && [
-                <div .personal-group-title>安全</div>,
-                <div .personal-group>
-                    {showPassword && this.renderRow(translate("Set permanent password"),
-                        handler.is_local_permanent_password_set() || handler.is_permanent_password_set() ? "已设置，对方可用固定密码连接本机" : "未设置，只能使用一次性密码连接",
-                        <button .button .outline #personal-password>设置</button>)}
-                    {showServer && this.renderRow(translate("ID/Relay Server"), handler.get_option("custom-rendezvous-server") || "默认服务器",
-                        <button .button .outline #personal-server>修改</button>)}
-                </div>]}
+            <div .personal-group-title>录屏</div>
+            <div .personal-group>
+                {!outgoing_only && this.renderSettingToggle("allow-auto-record-incoming", "自动录制传入会话")}
+                {!incoming_only && this.renderSettingToggle("allow-auto-record-outgoing", "自动录制传出会话", true)}
+                {!outgoing_only && this.renderSettingToggle("enable-record-session", "允许控制端录制", false, true)}
+                {this.renderRecordingDirectory(serviceRecording ? "当前用户录制目录" : "录制目录", false)}
+                {serviceRecording && this.renderRecordingDirectory("后台服务录制目录", true)}
+            </div>
             <div .personal-group-title>{translate("About")}</div>
             <div .personal-group>
                 <div .personal-about>
                     <img .personal-logo .large src={handler.get_icon()} />
                     <div>
                         <div .personal-about-name>{personal_app_name}</div>
-                        <div .personal-row-tip>{translate("Version")} {handler.get_version()}</div>
+                        <div .personal-row-tip>版本 {personalVersion ? personalVersion.version : handler.get_version()}</div>
                     </div>
                 </div>
-                {this.renderRow("基于 RustDesk 开源项目", "Copyright © 2026 Purslane Tech Pte. Ltd.",
+                {personalVersion && this.renderUpdate()}
+                {personalVersion && this.renderRow("启动时检查更新", "每 24 小时最多自动检查一次",
+                    this.renderSwitch("personal-check-update", handler.get_local_option("personal-check-update") != "N", false))}
+                {this.renderRow("基于 RustDesk 开源项目", "RustDesk " + handler.get_version() + " · Copyright © 2026 Purslane Tech Pte. Ltd.",
                     <button .button .outline #personal-rustdesk>访问</button>)}
                 {this.renderRow("Sciter Engine", "This application uses Sciter Engine, copyright Terra Informatica Software, Inc.",
                     <button .button .outline #personal-sciter>访问</button>)}
@@ -954,14 +1043,57 @@ class App: Reactor.Component
         </div>;
     }
 
+    function renderUpdate() {
+        var info = personalVersion.update;
+        if (info.state == "available") {
+            var release = info.release;
+            var size = String.printf("%.1f", release.size / 1048576.0);
+            return this.renderRow("新版本 " + release.version + " · " + size + " MB", release.notes,
+                <button .button #personal-download>下载新版</button>);
+        }
+        if (info.state == "saved") {
+            return this.renderRow("已下载并通过校验", info.path,
+                <span>{is_win ? "请从托盘退出后替换原程序" : "请使用系统安装器打开 DEB"}</span>);
+        }
+        var text = "";
+        if (info.state == "checking") text = "正在检查更新…";
+        if (info.state == "downloading") text = "正在下载并校验安装包…";
+        if (info.state == "current") text = "已是最新版本";
+        if (info.state == "error") text = info.message;
+        return this.renderRow("软件更新", text,
+            <button .button .outline #personal-check disabled={personalUpdateBusy()}>检查更新</button>);
+    }
+
+    event click $(#personal-check) () { personalUpdateAction("check"); }
+    event click $(#personal-download) () { personalUpdateAction("download"); }
+
     function renderOption(name, label, checked) {
         return this.renderRow(translate(label), "",
             this.renderSwitch(name, checked, disable_settings || handler.is_option_fixed(name)));
     }
 
+    function renderSettingToggle(name, label, local = false, defaultOff = false) {
+        var value = local ? handler.get_local_option(name) : handler.get_option(name);
+        var checked = defaultOff || name.indexOf("enable-") != 0 ? value == "Y" : value != "N";
+        return this.renderRow(label, "",
+            this.renderSwitch(name, checked, disable_settings || handler.is_option_fixed(name)));
+    }
+
+    function renderRecordingDirectory(label, service) {
+        var key = service ? "windows-service-video-save-directory" : "video-save-directory";
+        var directory = handler.video_save_directory(service);
+        return this.renderRow(label, directory,
+            <button .button .outline .personal-record-folder data-option={key} data-directory={directory}
+                disabled={disable_settings || handler.is_option_fixed(key)}>更改</button>);
+    }
+
     function renderSwitch(name, checked, disabled) {
         return <div class={"personal-switch" + (checked ? " on" : "") + (disabled ? " disabled" : "")}
             data-option={name}><div /></div>;
+    }
+
+    event click $(.personal-header div.connect-status) {
+        if (!service_stopped) testPersonalServers();
     }
 
     event click $(div#open-settings) {
@@ -996,7 +1128,7 @@ class App: Reactor.Component
     }
 
     function personalPassword() {
-        var el = this.showPw ? this.$(#personal-pw-text) : this.$(#personal-pw);
+        var el = this.$(#personal-password-field.show-password > #personal-pw-text) || this.$(#personal-pw);
         return el ? el.value : "";
     }
 
@@ -1005,11 +1137,9 @@ class App: Reactor.Component
     }
 
     event click $(#personal-pw-toggle) () {
-        var pw = this.personalPassword();
-        this.showPw = !this.showPw;
-        this.update();
-        var me = this;
-        self.timer(1ms, function() { me.setPersonalPassword(pw); });
+        this.setPersonalPassword(this.personalPassword());
+        var field = this.$(#personal-password-field);
+        field.attributes.toggleClass("show-password", !field.attributes.hasClass("show-password"));
     }
 
     event click $(#personal-paste) () {
@@ -1045,8 +1175,79 @@ class App: Reactor.Component
         this.update();
     }
 
+    function changePersonalBackground(path) {
+        var result = handler.change_personal_background(path);
+        if (result[1]) {
+            msgbox("custom-nocancel", "背景图片", <div>{result[1]}</div>);
+            return;
+        }
+        personalBackground = result[0];
+        this.update();
+        applyPersonalBackground();
+    }
+
+    event click $(#personal-background-choose) () {
+        var file = view.selectFile(#open, "图片 (*.jpg;*.jpeg;*.png;*.webp)", "jpg",
+            System.path(#USER_DOCUMENTS, ""), "选择背景图片");
+        if (!file) return;
+        if (is_win && file.indexOf("file:///") == 0 && file[9] == ":")
+            file = "file://" + file.substring(8);
+        this.changePersonalBackground(URL.toPath(file));
+    }
+
+    event click $(#personal-background-reset) () {
+        this.changePersonalBackground("");
+    }
+
+    // GTK dismisses the popup before delivering that same press to the select.
+    event popupdismissed $(#personal-audio, #personal-codec) (_, select) {
+        if (!is_linux) return;
+        select.justDismissed = true;
+        select.post(function() { select.justDismissed = false; });
+    }
+
+    event ~mousedown $(#personal-audio, #personal-codec) (evt, select) {
+        if (is_linux) select.openOnClick = evt.mainButton && !select.justDismissed;
+    }
+
+    // Sciter suppresses reopening a select briefly after its popup closes.
+    event click $(#personal-audio, #personal-codec) (evt, select) {
+        if ((is_linux ? select.openOnClick : evt.mainButton) && !select.state.disabled && !select.state.expanded)
+            select.xcall(#showPopup);
+    }
+
+    event ~dblclick $(#personal-audio, #personal-codec) (evt, select) {
+        if (is_linux || !evt.mainButton || select.state.disabled) return;
+        if (select.state.expanded) select.$(popup).closePopup();
+        else select.xcall(#showPopup);
+        return true;
+    }
+
     event change $(#personal-audio) (_, select) {
         handler.set_option("audio-input", select.value == "System Sound" ? "" : select.value);
+    }
+
+    event change $(#personal-codec) (_, select) {
+        if (!select.state.disabled) handler.set_personal_default_codec(select.value);
+    }
+
+    event click $(button.personal-record-folder) (_, button) {
+        if (button.state.disabled) return;
+        var folder = view.selectFolder("更改录制目录", button.attributes["data-directory"] || "");
+        if (!folder) return;
+        if (folder.indexOf("file://") == 0) folder = folder.substring(7);
+        if (is_win && folder[0] == "/" && folder[2] == ":") folder = folder.substring(1);
+        var key = button.attributes["data-option"];
+        if (key == "video-save-directory") handler.set_local_option(key, folder);
+        else handler.set_option(key, folder);
+        this.update();
+    }
+
+    // GTK still sends a click after dblclick. Windows needs the second click here.
+    event dblclick $(div.personal-switch, #personal-pw-toggle) (evt, toggle) {
+        if (!evt.mainButton) return;
+        if (!is_linux) toggle.sendEvent("click");
+        return true;
     }
 
     event click $(div.personal-switch) (_, toggle) {
@@ -1054,12 +1255,22 @@ class App: Reactor.Component
         var on = !toggle.attributes.hasClass("on");
         toggle.attributes.toggleClass("on", on);
         var option = toggle.attributes["data-option"];
+        if (option == "personal-check-update") {
+            handler.set_local_option(option, on ? "" : "N");
+            return;
+        }
         if (option == "personal-autostart") {
             handler.set_personal_autostart(on);
             return;
         }
+        if (option == "enable-udp-punch" || option == "allow-auto-record-outgoing" ||
+            option == "personal-hardware-render") {
+            handler.set_local_option(option, on ? "Y" : "N");
+            return;
+        }
         var enabled = option == "enable-audio" ? !on : on;
         handler.set_option(option, enabled ? "Y" : "N");
+        if (option == "enable-hwcodec" && enabled) handler.check_hwcodec();
     }
 
     event click $(button#connect) {
@@ -1451,14 +1662,17 @@ class PasswordArea: Reactor.Component {
         var password_hidden_tip = translate('password-hidden-tip');
         var preset_password_tip = translate('preset-password-in-use-tip');
         var password_tip = "";
-        if (has_local_password) {
+        if (personal_mode && (has_local_password || permanent_password_set)) {
+            password_tip = "<div .personal-row-tip>" + (has_local_password ? password_hidden_tip : preset_password_tip) + "</div>";
+        } else if (has_local_password) {
             password_tip = "<div style='margin-top:0.5em; color:#e5a43a;'><span style='font-weight:bold;'>[!]</span> " + password_hidden_tip + "</div>";
         } else if (permanent_password_set) {
             password_tip = "<div style='margin-top:0.5em; color:#e5a43a;'><span style='font-weight:bold;'>[!]</span> " + preset_password_tip + "</div>";
         }
-        msgbox("custom-password", translate("Set Password"), "<div .form .set-password> \
-            <div><span>" + translate('Password') + ":</span><input|password(password) .outline-focus /></div> \
-            <div><span>" + translate('Confirmation') + ":</span><input|password(confirmation) /></div> \
+        var suffix = personal_mode ? "" : ":";
+        msgbox("custom-password", translate(personal_mode ? "Set permanent password" : "Set Password"), "<div .form .set-password .settings-form> \
+            <div><span>" + translate('Password') + suffix + "</span><input|password(password) .outline-focus /></div> \
+            <div><span>" + translate('Confirmation') + suffix + "</span><input|password(confirmation) /></div> \
             " + password_tip + " \
         </div> \
         ", "", function(res=null) {
@@ -1476,7 +1690,7 @@ class PasswordArea: Reactor.Component {
             }
             handler.set_permanent_password(p0);
             me.update();
-        }, msgbox_default_height, get_msgbox_width());
+        }, msgbox_default_height, get_msgbox_width(personal_mode ? 420 : 500));
         self.timer(30ms, function() {
             updateSetPasswordSubmitState();
         });
@@ -1579,7 +1793,7 @@ function updateSetPasswordSubmitState() {
 
 class ID: Reactor.Component {
     function render() {
-        return <input type="text" #remote_id .outline-focus novalue={translate("Enter Remote ID")}
+        return <input type="text" #remote_id .outline-focus novalue={personal_mode ? "输入或粘贴地址" : translate("Enter Remote ID")}
         value={formatId(handler.get_remote_id())} />;
     }
 
@@ -1706,11 +1920,32 @@ function self.closing() {
     return true;
 }
 
+function applyPersonalBackground() {
+    self.attributes.toggleClass("has-personal-background", !!personalBackground);
+    $(body).style#background-image = personalBackground ? "url('" + personalBackground + "')" : undefined;
+}
+
+function matchesOldPersonalWindowSize(r, width, height) {
+    // Saved Windows bounds can include the native frame around the old preset.
+    var frame = is_win ? scaleIt(16) : 0;
+    width = scaleIt(width);
+    height = scaleIt(height);
+    return r[2] >= width && r[2] <= width + frame &&
+        r[3] >= height && r[3] <= height + frame;
+}
+
 function self.ready() {
+    var width = scaleIt(incoming_only ? incoming_only_width : (personal_mode ? 762 : 800));
+    var height = scaleIt(incoming_only ? 390 : (personal_mode ? 480 : 600));
     var r = handler.get_size();
     if (personal_mode && handler.get_local_option("personal-window-v") != "3") {
         handler.set_local_option("personal-window-v", "3");
         r = [0, 0, 0, 0];
+    }
+    if (personal_mode && !incoming_only &&
+        (matchesOldPersonalWindowSize(r, 840, 480) || matchesOldPersonalWindowSize(r, 880, 540))) {
+        r[2] = width;
+        r[3] = height;
     }
     if (isReasonableSize(r) && r[2] > 0) {
         var (sx, sy, sw, sh) = view.screenBox(#workarea, #rectw);
@@ -1720,14 +1955,17 @@ function self.ready() {
             view.move(r[0], r[1], incoming_only ? scaleIt(incoming_only_width) : r[2], r[3]);
         }
     } else {
-        centerize(scaleIt(incoming_only ? incoming_only_width : (personal_mode ? 880 : 800)), scaleIt(incoming_only ? 390 : (personal_mode ? 540 : 600)));
+        centerize(width, height);
     }
     if (!handler.get_remote_id()) {
         view.focus = $(#remote_id);
     }
     refreshCurrentUser();
     updateTheme();
-    if (personal_mode) watchSystemTheme();
+    if (personal_mode) {
+        applyPersonalBackground();
+        watchSystemTheme();
+    }
 }
 
 function showAbout() {
@@ -1766,6 +2004,7 @@ function checkConnectStatus() {
             system_error = tmp;
             app.update();
         }
+        if (personalUpdateBusy()) personalUpdateAction("status");
         tmp = handler.get_software_update_url();
         if (tmp != software_update_url) {
             software_update_url = tmp;
