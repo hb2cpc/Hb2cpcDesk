@@ -1,4 +1,17 @@
-# RustDesk Guide
+# Hb2cpcDesk Guide
+
+## Hb2cpcDesk 个人版交付
+
+* 每次完成代码或界面修改后，在仓库根目录运行 `.\build-personal-lite.ps1`，校验单文件包，交付 `build/personal/Hb2cpcDesk.exe`。常规交付不使用 `-StageOnly`。
+* 新包校验成功后再替换旧包。Windows 只保留最新版单文件 EXE，清理本次的临时目录、日志、截图和旧版副本。构建失败时保留上次可用的成品。
+* 保持 `build/` 整洁。优先复用现有脚本，日志直接输出到终端。除非用户要求，不生成额外的调试客户端、测试副本、其他平台安装包和发布压缩包。清理时保留工具链、依赖缓存、签名密钥和用户文件。
+* Windows 个人版在 Windows 原生构建。需要 Linux 或 Android 产物时才使用 WSL，只复制本次构建所需源码，排除 Windows 的 `build/`、`target/` 和旧安装包。大体积编译输出放在项目盘的临时目录，结束后清理源码副本、打包暂存和一次性下载文件。
+* 远控、后台服务和开机启动等行为应对用户透明并经授权。遇到火绒等安全软件告警，核对文件路径、来源和哈希，报告风险，停止运行被标记的文件。不得关闭防护、添加排除项或通过改造程序来规避检测。
+
+## Ubuntu 局域网部署
+
+* 目标主机为 `hb2cpc-GMK-K6`（amd64），通过 `ssh -o StrictHostKeyChecking=yes hb2cpc@192.168.31.19` 登录，优先使用已有 SSH 密钥。
+* 登录及 sudo 凭据保存在本机 Git 忽略的 `build/personal-tools/ubuntu-login.xml`。在仓库根目录以同一 Windows 用户运行 `$login = Import-Clixml -LiteralPath .\build\personal-tools\ubuntu-login.xml` 读取。不要打印密码、提交凭据或在清理构建缓存时删除它。
 
 ## Project Layout
 
