@@ -51,7 +51,12 @@ delay:
 pub const FPS: u32 = 30;
 pub const MIN_FPS: u32 = 1;
 pub const MAX_FPS: u32 = 120;
+#[cfg(not(feature = "personal"))]
 pub const INIT_FPS: u32 = 15;
+// One doubling from here reaches 60 fps; a bitrate-targeted encoder sends about the same bytes
+// at 30 fps as at 15, so the higher start costs a slow link nothing.
+#[cfg(feature = "personal")]
+pub const INIT_FPS: u32 = 30;
 const MIN_AUTO_FPS: u32 = 5;
 
 // Bitrate ratio constants for different quality levels

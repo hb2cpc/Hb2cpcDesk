@@ -730,6 +730,7 @@ fn run(vs: VideoService) -> ResultType<()> {
     let capture_width = c.width;
     let capture_height = c.height;
     let (mut second_instant, mut send_counter) = (Instant::now(), 0);
+    let mut pacing_due = None;
 
     while sp.ok() {
         #[cfg(windows)]
@@ -853,7 +854,9 @@ fn run(vs: VideoService) -> ResultType<()> {
                         }
                     }
 
+                    let t_yuv = time::Instant::now();
                     let frame = frame.to(encoder.yuvfmt(), &mut yuv, &mut mid_data)?;
+                    let t_enc = time::Instant::now();
                     let send_conn_ids = handle_one_frame(
                         display_idx,
                         &sp,
@@ -866,6 +869,7 @@ fn run(vs: VideoService) -> ResultType<()> {
                         capture_width,
                         capture_height,
                     )?;
+                    log::trace!(target: "qos_server", "frame wait_us={} yuv_us={} enc_us={}", (t_yuv - now).as_micros(), (t_enc - t_yuv).as_micros(), t_enc.elapsed().as_micros());
                     frame_controller.set_send(now, send_conn_ids);
                     send_counter += 1;
                 }
@@ -992,6 +996,7 @@ fn run(vs: VideoService) -> ResultType<()> {
             }
         }
         DISPLAY_CONN_IDS.lock().unwrap().remove(&display_idx);
+        log::trace!(target: "qos_server", "fetch_us={}", wait_begin.elapsed().as_micros());
 
         #[cfg(target_os = "linux")]
         if let Some(wait) = wayland_pacing_wait(frame_arrived, spf) {
@@ -1001,9 +1006,9 @@ fn run(vs: VideoService) -> ResultType<()> {
         let elapsed = now.elapsed();
         // may need to enable frame(timeout)
         log::trace!("{:?} {:?}", time::Instant::now(), elapsed);
-        if elapsed < spf {
-            std::thread::sleep(spf - elapsed);
-        }
+        let due = next_pacing_due(pacing_due, now, spf);
+        pacing_due = Some(due);
+        std::thread::sleep(due.saturating_duration_since(Instant::now()));
     }
 
     Ok(())
@@ -1254,6 +1259,17 @@ fn wayland_pacing_wait(frame_arrived: Option<Instant>, spf: Duration) -> Option<
     }
     let due = frame_arrived? + spf - spf / 8;
     Some(due.saturating_duration_since(Instant::now()))
+}
+
+/// Keep frames on a fixed grid instead of restarting the period at each loop start: sleep always
+/// overshoots, so restarting adds that overshoot to every frame, and a 30 fps loop drifts against
+/// a 60 Hz desktop until it skips a source frame, a visible hitch at a fixed interval during motion.
+/// A loop that fell a whole period behind restarts the grid rather than bursting to catch up.
+fn next_pacing_due(prev_due: Option<Instant>, loop_start: Instant, spf: Duration) -> Instant {
+    match prev_due {
+        Some(prev) if prev + spf > loop_start => prev + spf,
+        _ => loop_start + spf,
+    }
 }
 
 #[inline]
@@ -1546,5 +1562,33 @@ fn handle_screenshot(screenshot: Screenshot, msg: String, w: usize, h: usize, da
         .send((hbb_common::tokio::time::Instant::now(), Arc::new(msg_out)))
     {
         log::error!("Failed to send screenshot, {}", e);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sleep_overshoot_does_not_accumulate() {
+        let spf = Duration::from_secs_f32(1. / 30.);
+        let start = Instant::now();
+        let mut due = None;
+        let mut loop_start = start;
+        for _ in 0..30 {
+            let next = next_pacing_due(due, loop_start, spf);
+            due = Some(next);
+            loop_start = next + Duration::from_millis(1);
+        }
+        let drift = due.unwrap().duration_since(start + spf * 30);
+        assert!(drift < Duration::from_millis(1), "drift {drift:?}");
+    }
+
+    #[test]
+    fn a_loop_a_whole_period_late_restarts_the_grid() {
+        let spf = Duration::from_millis(33);
+        let prev = Instant::now();
+        let late_start = prev + spf * 3;
+        assert_eq!(next_pacing_due(Some(prev), late_start, spf), late_start + spf);
     }
 }

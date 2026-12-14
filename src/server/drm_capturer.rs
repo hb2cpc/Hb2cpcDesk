@@ -761,8 +761,10 @@ async fn recv_thread(
                     hdr_eotf: desc.hdr_eotf,
                     hdr_max_nits: desc.hdr_max_nits,
                 };
+                let t_conv = Instant::now();
                 match conv.convert(&mut ddesc, received_fd) {
                     Ok((data, w, h, fmt)) => {
+                        log::trace!(target: "qos_server", "drm convert_us={}", t_conv.elapsed().as_micros());
                         // Borrowed from the render context, valid only until the next convert.
                         // Copy into a recycled buffer, and OUTSIDE the slot lock, so a
                         // multi-megabyte memcpy never holds the encoder off the slot.

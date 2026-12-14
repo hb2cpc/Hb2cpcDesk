@@ -395,6 +395,7 @@ impl<T: InvokeUiSession> Remote<T> {
                             } else {
                                 Some(self.video_format.clone())
                             };
+                            log::trace!(target: "qos_client", "speed={speed} fps={fps:?} codec={codec_format:?}");
                             self.handler.update_quality_status(QualityStatus {
                                 speed: Some(speed),
                                 fps,

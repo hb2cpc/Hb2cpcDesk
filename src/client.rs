@@ -4067,12 +4067,14 @@ pub fn start_video_thread<F, T>(
                             let format_changed = handler.decoder.format() != format;
                             match handler.handle_frame(vf, &mut pixelbuffer, &mut tmp_chroma) {
                                 Ok(true) => {
+                                    let decoded = start.elapsed();
                                     video_callback(
                                         display,
                                         &mut handler.rgb,
                                         handler.texture.texture,
                                         pixelbuffer,
                                     );
+                                    log::trace!(target: "qos_client", "frame decode_us={} render_us={} queued={}", decoded.as_micros(), (start.elapsed() - decoded).as_micros(), video_queue.read().unwrap().len());
 
                                     // chroma
                                     if tmp_chroma.is_some() && last_chroma != tmp_chroma {

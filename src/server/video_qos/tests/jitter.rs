@@ -460,6 +460,8 @@ fn closing_a_just_opened_viewer_does_not_throttle_existing_viewers() {
 }
 
 #[test]
+// Pins the upstream start of 15 fps; the personal build starts at 30.
+#[cfg(not(feature = "personal"))]
 fn a_new_viewer_caps_the_stream_at_init_fps_for_a_second() {
     let mut qos = stable_qos();
     qos.users.insert(2, newcomer(&qos));

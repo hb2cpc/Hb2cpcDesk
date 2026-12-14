@@ -101,6 +101,8 @@ fn a_startup_spike_still_requires_congestion_confirmation() {
 }
 
 #[test]
+// Pins the upstream start of 15 fps; the personal build starts at 30.
+#[cfg(not(feature = "personal"))]
 fn a_startup_timeout_keeps_legacy_recovery() {
     let mut qos = session(120, false);
     qos.advance_ms(3000);
