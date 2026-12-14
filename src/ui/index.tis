@@ -1968,6 +1968,15 @@ function self.ready() {
     }
 }
 
+// A maximized extended-frame window overhangs the screen by the frame width.
+if (is_win && personal_mode) {
+    view << event statechange {
+        self.style.set {
+            border: view.windowState == View.WINDOW_MAXIMIZED ? "window-frame-width solid transparent" : "none",
+        };
+    }
+}
+
 function showAbout() {
     myIdMenu.showAbout();
 }
