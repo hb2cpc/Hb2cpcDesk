@@ -8,8 +8,8 @@
 双击根目录的 \`build-personal.cmd\` 构建，分发文件是
 \`build/personal/Hb2cpcDesk.exe\`。编译使用 Rust、Visual Studio C++、
 LLVM、vcpkg 和装有 Brotli 的 Python。构建时验证 Sciter DLL 的固定 SHA-256，
-打包并校验内嵌文件后替换旧 EXE。下方 Flutter 的详细记录对应旧构建脚本
-\`build-personal.ps1\`。
+打包并校验内嵌文件后替换旧 EXE。下方 Flutter 相关的历史记录对应已删除的旧构建
+脚本 \`build-personal.ps1\`。
 
 - 普通 Windows x64 使用内嵌的 Sciter 界面，可主动连接也可被控。主界面的设备区
   提供「最近会话」和「收藏」，通过设备菜单管理收藏。「设置」从主界面右上角打开。
@@ -244,58 +244,30 @@ Linux 为 GNOME 远程桌面的 3389（远程登录）和 3390（远程登录占
 
 ## 构建准备
 
-本机缺少的工具已安装到 `build/personal-tools/`：Flutter 3.24.5（Dart 3.5.4）、
-LLVM 15.0.6、固定提交的 vcpkg、cargo-expand 1.0.95、
-flutter_rust_bridge_codegen 1.80.1，以及用于打包的 Python 虚拟环境。
-Rust、Git、CMake 和 Visual Studio 2022 C++ 编译组件沿用本机现有安装。
-构建脚本自动加载这些工具；在资源管理器中双击根目录的 `build-personal.cmd` 即可构建。
-工具目录是本地安装，不纳入 Git，也不需要复制到被控电脑。
+本机缺少的工具已安装到 `build/personal-tools/`：LLVM 15.0.6、固定提交的 vcpkg，
+以及装有 Brotli 的 Python 虚拟环境。Rust、Git、CMake 和 Visual Studio 2022 C++
+编译组件沿用本机现有安装。`personal-env.ps1` 加载这些工具；工具目录是本地安装，
+不纳入 Git，也不需要复制到被控电脑。项目内 vcpkg 优先使用其内置列表中的中科大
+MSYS2 镜像，下载仍验证原始 SHA512。Cargo 依赖使用标准用户缓存，避免 Windows 路径超长。
 
-项目内 Flutter 已应用官方 dropdown 补丁，并限制选择其支持的 Visual Studio 2019/2022，
-避免误选本机的 Visual Studio 2026。项目内 vcpkg 优先使用其内置列表中的中科大 MSYS2
-镜像，下载仍验证原始 SHA512。Cargo 依赖使用标准用户缓存，避免 Windows 路径超长。
-
-如在另一台开发电脑重新准备环境，参考下面的版本和命令。
-
-使用本仓库官方 Windows 构建的环境：Rust MSVC、Visual Studio C++ 桌面开发组件、
-CMake、LLVM（设置 `LIBCLANG_PATH`）以及 vcpkg（设置 `VCPKG_ROOT`）。
-Flutter x64 使用当前官方工作流的 3.24.5；打包脚本在编译前将官方 RustDesk 自定义
-engine 的整套工具放入 SDK 缓存，使用匹配的 `gen_snapshot.exe` 生成界面快照。
-打包前检查 `data/app.so` 的快照版本与引擎一致；不能只在编译后替换 DLL。另参照
-`.github/workflows/flutter-build.yml` 的 Flutter dropdown patch 步骤。
-安装 `vcpkg.json` 中的依赖，目标为 `x64-windows-static`。硬件编解码和显存渲染保留。
+在另一台开发电脑准备环境时，安装 Rust MSVC、Visual Studio C++ 桌面开发组件、
+CMake、LLVM（设置 `LIBCLANG_PATH`）和 vcpkg（设置 `VCPKG_ROOT`），再安装
+`vcpkg.json` 中的依赖，目标为 `x64-windows-static`：
 
 ```powershell
 & "$env:VCPKG_ROOT/vcpkg.exe" install --triplet x64-windows-static --x-install-root "$env:VCPKG_ROOT/installed"
 ```
 
-首次 clone 不含生成的桥接文件，需要安装仓库官方工作流使用的工具：
-
-```powershell
-cargo install cargo-expand --version 1.0.95 --locked
-cargo install flutter_rust_bridge_codegen --version 1.80.1 --features uuid --locked
-```
-
-在仓库目录执行：
-
-```powershell
-.\build-personal.ps1 -Check
-.\build-personal.ps1
-```
-
+在仓库目录执行 `.\build-personal-lite.ps1`，或双击 `build-personal.cmd`。
 脚本默认通过 `http://127.0.0.1:7897` 下载构建依赖；可传 `-Proxy ''` 使用当前环境网络。
-先检查依赖，随后初始化指定提交的子模块、获取 Flutter 依赖、生成缺失的桥接文件、
-构建个人版，最后打包虚拟显示器资源和便携 EXE。唯一分发产物为
-`build/personal/Hb2cpcDesk.exe`，不再生成 ZIP。新 EXE 的快照版本和全部
-内嵌文件检查成功后替换当前 EXE，并删除 `build/personal/` 中的旧时间戳版本
-目录和本次暂存目录。构建失败时保留此前可用的 EXE；编译工具目录不参与清理。
-
-个人版使用 `build-personal.cmd`／`build-personal.ps1` 统一完成编译、校验和旧版本清理。
+唯一分发产物为 `build/personal/Hb2cpcDesk.exe`。新 EXE 的全部内嵌文件检查成功后
+替换当前 EXE，并删除 `build/personal/` 中的旧时间戳版本目录；构建失败时保留此前
+可用的 EXE，编译工具目录不参与清理。
 
 ## 使用与验证
 
 `Hb2cpcDesk.exe` 是唯一分发包，双击时解包到当前用户的本地应用数据目录。
-打包沿用官方的静态运行库设置和自定义 engine；正式分发前应在干净的 Windows 电脑验证。
+打包沿用官方的静态运行库设置；正式分发前应在干净的 Windows 电脑验证。
 配置沿用原版的用户配置位置，不是把配置保存在 EXE 旁边的 U 盘模式。
 
 Windows 便携启动固定关闭原版 `pre-elevate-service`（2026-12-02 起）：打开时不再
