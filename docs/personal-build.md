@@ -11,8 +11,15 @@ LLVM、vcpkg 和装有 Brotli 的 Python。构建时验证 Sciter DLL 的固定 
 打包并校验内嵌文件后替换旧 EXE。下方 Flutter 的详细记录对应旧构建脚本
 \`build-personal.ps1\`。
 
-- 普通 Windows x64 使用内嵌的 Sciter 界面，可主动连接也可被控。密码在主界面，
-  设置从主界面右上角打开，常规页提供密码、服务器、代理和主题，硬件编解码开启。
+- 普通 Windows x64 使用内嵌的 Sciter 界面，可主动连接也可被控。主界面的设备区
+  提供「最近会话」和「收藏」，通过设备菜单管理收藏。「设置」从主界面右上角打开。
+- 设置按常规、安全、网络、画面与性能、音频、录屏和关于分组。默认编解码提供自动、
+  VP8、VP9、AV1、H.264 和 H.265，新设备使用该默认值，已保存的设备可在远控窗口单独调整。
+  Windows 提供 DirectX 截屏和远控窗口的 Direct2D 硬件渲染开关。
+- 设置可分别开启传入和传出会话自动录制。传出录制还需被控端允许，Windows 后台服务录制
+  使用单独的保存目录。新配置的两个自动录制开关和允许控制端录制开关均默认关闭。
+- 远控窗口的「操作 → 连接诊断」显示直连或中继、已知的选择原因、传输协议和会话质量。
+  面板和连接失败对话框可导出 TXT 报告，报告仅包含诊断字段。丢包率缺少统一统计时标为不可用。
 - Windows PE x64 自动显示原生被控窗口，提供设备 ID、密码、连接状态和退出。
   使用 GDI 截屏和软件编解码。在普通 Windows 上也可以传入 \`--pe\` 测试被控界面。
   PE 映像需具备用于实际网卡的驱动并完成网络初始化。PE 重启后需重新运行程序，
@@ -26,10 +33,10 @@ LLVM、vcpkg 和装有 Brotli 的 Python。构建时验证 Sciter DLL 的固定 
   密码大字号显示，可一键复制；设置页改为分组列表（常规／其他／关于），支持浅色／深色。
 - PE 原生窗口按系统 DPI 缩放、使用雅黑字体和白色背景，状态带颜色；无任务栏时关闭按钮
   会先确认再退出。
-- 体积：`rustdesk.exe` 使用新增的 `release-lite` 配置（`opt-level = "z"`，原版 `release`
+- 当时的体积优化：`rustdesk.exe` 使用新增的 `release-lite` 配置（`opt-level = "z"`，原版 `release`
   不变）；`personal-lite` 启用 `scrap/no-av1`，不链接 libaom，协商时声明不支持 AV1，
   对方自动使用 VP9／VP8／H.264／H.265。单文件 EXE 由 14.0MB 降到约 9.9MB
-  （10,360,832 字节）。硬件编解码保留，若需更小可去掉 `hwcodec` 再省约 1MB。
+  （10,360,832 字节）。当前轻量版已恢复 libaom 和 AV1 支持。
 - 已在本机截图检查主界面、设置三页、深色主题和 PE 窗口；跨电脑连接、UAC 和虚拟显示器
   仍需在目标电脑实测。若旧版本仍在托盘运行，解包目录中的 `rustdesk.exe` 被占用，
   新 EXE 会继续启动旧版本，更新前需先从托盘退出。
@@ -156,27 +163,69 @@ LLVM、vcpkg 和装有 Brotli 的 Python。构建时验证 Sciter DLL 的固定 
   单实例互斥量 `Local\hb2cpc-remote-control-main`、PE 窗口类名 `RustDeskPersonalPE`。
 - 用新 EXE 替换旧的 `RustDeskPersonal.exe` 后启动一次，开机自启项会自动指向新文件。
 
+### Windows 个人版解包路径
+
+- 单文件启动器将程序解包到 `%LOCALAPPDATA%\Hb2cpcDesk\Hb2cpcDesk.exe`。
+- 从 `rustdesk-personal-lite` 路径升级且已启用无人值守时，从托盘退出旧实例，再手动打开新版。确认更新后台服务并同意 Windows 提权后，程序会更新服务登记路径并重启服务。设备配置沿用原位置。登录自启会等到手动完成此次升级。
+
+### 2026-12-10 Linux x64 deb
+
+- 构建：在 WSL Ubuntu 22.04 中运行
+  `wsl -d Ubuntu-22.04 -- bash /mnt/f/Projects/Hb2cpcDesk/build-personal-linux.sh`，
+  产物为 `build/personal/Hb2cpcDesk-linux-x64.deb`。工具链沿用 WSL 中
+  `~/rustdesk-cross-work` 已有的 Rust、vcpkg（含 FFmpeg）和 meson。Windows 检出是 CRLF，
+  脚本先克隆一份 LF 的 HEAD，再拷入未提交和未跟踪的文件并经 git 转为 LF 后编译，
+  不改动 Windows 源码。Linux 编译输出写入项目盘的临时目录。构建结束时清理本次的源码副本、
+  编译输出和打包暂存，新 DEB 校验通过后才替换上一版。
+- 与 Windows 相同的 Sciter 界面（`personal-lite`），另加 `hwcodec`、`unix-file-copy-paste`、
+  `drm`、`drm-wake`，与之前服务器上那个 Flutter 版 deb 的采集能力一致。Sciter 运行库
+  `libsciter-gtk.so` 与 Windows 的 `sciter.dll` 取自同一 sciter-sdk 提交，构建时校验 SHA-256。
+- 打包沿用 `build.py --package <目录> --drm`：包名 `rustdesk-unattended-wayland`，
+  会替换此前装的同名包或官方 `rustdesk` 包，安装后由 systemd 的 `rustdesk.service`
+  开机启动。之后把桌面项名称改为 Hb2cpcDesk、图标换成个人版图标，以 root 属主重新打包。
+- 窗口标题和隐藏设置项的默认值（ABR、壁纸、WebSocket、UDP、TLS 回退）原先只在 Windows
+  生效，现在 `personal-lite` 各平台都生效。
+- 仍只在 Windows 上的：开机自启开关和首次运行安装服务（Linux 由 deb 的 systemd 服务负责）、
+  PE 被控窗口、自绘标题栏、单实例、远程窗口内的「传文件」面板（Linux 上点传文件会打开
+  独立的文件传输窗口）。
+- 主题跟随系统时，Linux 读取 GNOME 的 `color-scheme`（`prefer-dark`）或 `gtk-theme` 名称中的 dark。
+- Wayland 会话下 Sciter 无法移动、设定大小或拖动自己的窗口（被控连接小窗停在屏幕中间、
+  高度不够、拖不动），因此有 `DISPLAY` 时设置 `GDK_BACKEND=x11`，界面经 XWayland 运行；
+  已自行设置 `GDK_BACKEND` 时不覆盖。屏幕采集和输入不读取该变量，不受影响。
+- deb 版本号带 `+hb2cpc.<时间>` 后缀，重复安装时 apt 按升级处理。
+- 安装：`sudo apt install ./Hb2cpcDesk-linux-x64.deb`。已有的 ID、服务器设置和固定密码保留。
+
+## 域名与更新
+
+Windows 和 Linux x64 轻量版在「设置 → 关于」提供独立的检查更新和下载入口。
+部署、签名与验证步骤见 [腾讯云域名与更新发布](personal-updates.md)。
+
 ## 功能范围
 
 关闭账号登录、服务器地址簿和设备组；保留本地收藏、最近连接和设备备注。
-关闭远程打印、摄像头、远程终端、TCP 隧道／RDP 入口、聊天／语音通话、录屏、
+关闭远程打印、摄像头、远程终端、TCP 隧道、聊天／语音通话、
 隐私模式和屏蔽本地输入，隐藏对应桌面入口。关闭官方更新检查和自动更新。
 被控端会拒绝禁用功能，控制端的额外连接类型也会返回错误。
 
 保留远程桌面、鼠标键盘、剪贴板、文件传输、远程重启、加密、密码认证、提权、
-日志与托盘。局域网发现、远程声音、多显示器、虚拟显示器继续保留。
+日志与托盘。Windows 和 Linux 设备之间的右键菜单保留 RDP，被控端只允许转发到本机
+RDP 端口，其他隧道目标仍被拒绝：Windows 读取注册表 `RDP-Tcp\PortNumber`（默认 3389）；
+Linux 为 GNOME 远程桌面的 3389（远程登录）和 3390（远程登录占用 3389 时的桌面共享），
+在 RDP 设置里把端口改成 3390 即连接当前桌面。Linux 控制端优先用 Remmina 打开 RDP，
+其次是 FreeRDP（`xfreerdp3`／`xfreerdp`）；Remmina 不接收保存的 RDP 密码，会自己询问。
+局域网发现、远程声音、多显示器、虚拟显示器继续保留。
 当前版本仅供便携运行，关闭主程序安装、静默安装和 Windows 服务安装。
 网络／服务器设置仍可编辑。个人版内置以下默认值，首次运行无需手动填写；
 用户已保存的服务器配置优先于默认值。
 
 服务在程序运行期间保持开启。主窗口关闭按钮将其隐藏到通知区域，点击托盘图标
 可以恢复窗口，右击托盘图标并选择「退出」可结束程序。托盘图标未就绪时，关闭
-按钮将窗口最小化到任务栏。语言固定为简体中文，硬件编解码固定开启。
+按钮将窗口最小化到任务栏。语言固定为简体中文，硬件编解码默认开启，可在「画面与性能」关闭。
 
 | 项目 | 默认值 |
 | --- | --- |
-| ID 服务器 | `123.206.98.250` |
-| 中继服务器 | `123.206.98.250` |
+| ID 服务器 | `hb2cpc.top` |
+| 中继服务器 | `hb2cpc.top` |
 | API 服务器 | 空 |
 | Key | `63SgOQQn5ONgKICrCtA7XX8Q69yWm7M+QZYM6JQAsWE=` |
 
