@@ -75,11 +75,8 @@ and copy files to remote.
 
 ### windows
 
-![scene](./docs/assets/scene3.png)
 
-![A1->B1](./docs/assets/win_A_B.png)
 
-![B1->A1](./docs/assets/win_B_A.png)
 
 The protocol was originally designed as an extension of the Windows RDP,
 so the specific message packages fits windows well.
