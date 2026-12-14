@@ -5,7 +5,7 @@
 * 每次完成代码或界面修改后，在仓库根目录运行 `.\build-personal-lite.ps1`，校验单文件包，交付 `build/personal/Hb2cpcDesk.exe`。常规交付不使用 `-StageOnly`。
 * 新包校验成功后再替换旧包。Windows 只保留最新版单文件 EXE，清理本次的临时目录、日志、截图和旧版副本。构建失败时保留上次可用的成品。
 * 保持 `build/` 整洁。优先复用现有脚本，日志直接输出到终端。除非用户要求，不生成额外的调试客户端、测试副本、其他平台安装包和发布压缩包。清理时保留工具链、依赖缓存、签名密钥和用户文件。
-* Windows 个人版在 Windows 原生构建。需要 Linux 或 Android 产物时才使用 WSL，只复制本次构建所需源码，排除 Windows 的 `build/`、`target/` 和旧安装包。大体积编译输出放在项目盘的临时目录，结束后清理源码副本、打包暂存和一次性下载文件。
+* Windows 个人版在 Windows 原生构建。需要 Linux 产物时才使用 WSL，只复制本次构建所需源码，排除 Windows 的 `build/`、`target/` 和旧安装包。大体积编译输出放在项目盘的临时目录，结束后清理源码副本、打包暂存和一次性下载文件。
 * 远控、后台服务和开机启动等行为应对用户透明并经授权。遇到火绒等安全软件告警，核对文件路径、来源和哈希，报告风险，停止运行被标记的文件。不得关闭防护、添加排除项或通过改造程序来规避检测。
 
 ## Ubuntu 局域网部署
@@ -15,12 +15,14 @@
 
 ## Project Layout
 
+Only Windows x64 and Linux x64 are built, both with the `personal-lite` feature and the
+Sciter UI. macOS, iOS, Android, Web and the Flutter UI were removed; do not add code for them.
+
 ### Directory Structure
 * `src/` Rust app
 * `src/server/` audio / clipboard / input / video / network
 * `src/platform/` platform-specific code
-* `src/ui/` legacy Sciter UI (deprecated)
-* `flutter/` current UI
+* `src/ui/` Sciter UI (the only UI)
 * `libs/hbb_common/` shared with the server: rendezvous proto, sockets, `Config` core
 * `libs/base/` (crate `base`) client-only: option keys, message proto, file transfer, platform code
 * `libs/scrap/` screen capture
@@ -41,11 +43,8 @@ workspace member. `base::config::keys` re-exports the handful of keys
 `hbb_common` still reads, so callers get the whole set from that one path.
 
 ### UI Architecture
-- **Legacy UI**: Sciter-based (deprecated) - files in `src/ui/`
-- **Modern UI**: Flutter-based - files in `flutter/`
-  - Desktop: `flutter/lib/desktop/`
-  - Mobile: `flutter/lib/mobile/`
-  - Shared: `flutter/lib/common/` and `flutter/lib/models/`
+- Sciter UI in `src/ui/` (`.tis` / `.css` / `.html`), inlined into the binary by
+  `res/inline-sciter.py` for the `inline` feature
 
 ## Rust Rules
 
