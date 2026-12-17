@@ -1405,6 +1405,15 @@ pub async fn start_pa() {
                             log::info!("pa monitor: {:?}", device);
                             // systemctl --user status pulseaudio.service
                             let mut buf: Vec<u8> = vec![0; AUDIO_DATA_SIZE_U8];
+                            // The default fragment is two seconds on PipeWire, so audio arrived
+                            // in bursts far behind the video. Ask for one packet per fragment.
+                            let buffer_attr = pulse::def::BufferAttr {
+                                maxlength: u32::MAX,
+                                tlength: u32::MAX,
+                                prebuf: u32::MAX,
+                                minreq: u32::MAX,
+                                fragsize: AUDIO_DATA_SIZE_U8 as u32,
+                            };
                             match psimple::Simple::new(
                                 None,                             // Use the default server
                                 &crate::get_app_name(),           // Our application’s name
@@ -1413,7 +1422,7 @@ pub async fn start_pa() {
                                 "record",                         // Description of our stream
                                 &spec,                            // Our sample format
                                 None,                             // Use default channel map
-                                None, // Use default buffering attributes
+                                Some(&buffer_attr),
                             ) {
                                 Ok(s) => loop {
                                     // A dead pulse handle fails every read at once, so ignoring the

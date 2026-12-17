@@ -85,6 +85,8 @@ use crate::ui_session_interface::SessionPermissionConfig;
 
 pub use super::lang::*;
 
+#[cfg(any(target_os = "linux", test))]
+mod audio_backlog;
 #[cfg(not(target_os = "linux"))]
 mod audio_playback;
 #[cfg(target_os = "windows")]
@@ -2094,9 +2096,35 @@ fn prepare_decoded_audio(
 struct AudioBuffer(
     pub Arc<std::sync::Mutex<ringbuf::HeapRb<f32>>>,
     usize,
-    [usize; 30],
+    AudioLatencyTrim,
     Arc<std::sync::atomic::AtomicUsize>,
 );
+
+#[cfg(not(target_os = "linux"))]
+const AUDIO_LATENCY_WINDOW: std::time::Duration = std::time::Duration::from_secs(1);
+// PCM that never drained below this level during a whole window only delays audio behind video.
+#[cfg(not(target_os = "linux"))]
+const AUDIO_MAX_STANDING_MS: usize = 60;
+#[cfg(not(target_os = "linux"))]
+const AUDIO_TARGET_STANDING_MS: usize = 30;
+
+#[cfg(not(target_os = "linux"))]
+struct AudioLatencyTrim {
+    channels: usize,
+    window_start: Option<std::time::Instant>,
+    min_level: usize,
+}
+
+#[cfg(not(target_os = "linux"))]
+impl Default for AudioLatencyTrim {
+    fn default() -> Self {
+        Self {
+            channels: 2,
+            window_start: None,
+            min_level: usize::MAX,
+        }
+    }
+}
 
 #[cfg(not(target_os = "linux"))]
 impl Default for AudioBuffer {
@@ -2106,7 +2134,7 @@ impl Default for AudioBuffer {
                 ringbuf::HeapRb::<f32>::new(48000 * 2 * AUDIO_BUFFER_MS / 1000), // 48000hz, 2 channel
             )),
             48000 * 2,
-            [0; 30],
+            AudioLatencyTrim::default(),
             Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         )
     }
@@ -2122,70 +2150,40 @@ impl AudioBuffer {
             self.1 = sample_rate * channels;
             log::info!("Audio buffer resized from {old_capacity} to {capacity}");
         }
+        self.2 = AudioLatencyTrim {
+            channels,
+            ..Default::default()
+        };
     }
 
-    fn try_shrink(&mut self, having: usize) {
-        extern crate chrono;
-        use chrono::prelude::*;
-
-        let mut i = (having * 10) / self.1;
-        if i > 29 {
-            i = 29;
-        }
-        self.2[i] += 1;
-
-        #[allow(non_upper_case_globals)]
-        static mut tms: i64 = 0;
-        let dt = Local::now().timestamp_millis();
-        unsafe {
-            if tms == 0 {
-                tms = dt;
-                return;
-            } else if dt < tms + 12000 {
-                return;
-            }
-            tms = dt;
-        }
-
-        // the safer water mark to drop
-        let mut zero = 0;
-        // the water mark taking most of time
-        let mut max = 0;
-        for i in 0..30 {
-            if self.2[i] == 0 && zero == i {
-                zero += 1;
-            }
-
-            if self.2[i] > self.2[max] {
-                self.2[max] = 0;
-                max = i;
-            } else {
-                self.2[i] = 0;
-            }
-        }
-        zero = zero * 2 / 3;
-
-        // how many data can be dropped:
-        // 1. will not drop if buffered data is less than 600ms
-        // 2. choose based on min(zero, max)
-        const N: usize = 4;
-        self.2[max] = 0;
-        if max < 6 {
+    fn try_shrink(&mut self, level: usize, now: std::time::Instant) {
+        let trim = &mut self.2;
+        trim.min_level = trim.min_level.min(level);
+        let window_start = *trim.window_start.get_or_insert(now);
+        if now.saturating_duration_since(window_start) < AUDIO_LATENCY_WINDOW {
             return;
-        } else if max > zero * N {
-            max = zero * N;
         }
-
+        let standing = std::mem::replace(&mut trim.min_level, usize::MAX);
+        trim.window_start = Some(now);
+        if standing <= self.1 * AUDIO_MAX_STANDING_MS / 1000 {
+            return;
+        }
+        let channels = trim.channels.max(1);
         let mut lock = self.0.lock().unwrap();
-        let cap = lock.capacity();
-        let having = lock.occupied_len();
-        let skip = (cap * max / (30 * N) + 1) & (!1);
-        if (having > skip * 3) && (skip > 0) {
-            lock.skip(skip);
-            let generation = self.signal_discontinuity();
-            drop(lock);
-            log::info!("skip {skip}, based {max} {zero}, generation={generation}");
+        let skip = (standing - self.1 * AUDIO_TARGET_STANDING_MS / 1000).min(lock.occupied_len())
+            / channels
+            * channels;
+        if skip == 0 {
+            return;
         }
+        lock.skip(skip);
+        let generation = self.signal_discontinuity();
+        drop(lock);
+        hbb_common::throttled_log!(
+            audio_playback::AUDIO_PLAYBACK_LOG_INTERVAL,
+            debug,
+            "Audio latency trimmed: samples={skip}, standing={standing}, generation={generation}"
+        );
     }
 
     /// The caller must hold the PCM buffer lock while signaling the discard.
@@ -2216,25 +2214,33 @@ impl AudioBuffer {
         occupied
     }
 
-    /// append pcm to audio buffer, trying to drop data
-    /// when data is too much (per 12 seconds) based
-    /// statistics.
+    /// append pcm to audio buffer, dropping the backlog
+    /// that playback never consumed during the last window.
     pub fn append_pcm(&mut self, buffer: &[f32]) {
+        self.append_pcm_at(buffer, std::time::Instant::now());
+    }
+
+    fn append_pcm_at(&mut self, buffer: &[f32], now: std::time::Instant) {
         let having = self.append_pcm2(buffer);
-        self.try_shrink(having);
+        self.try_shrink(having.saturating_sub(buffer.len()), now);
     }
 }
 
 #[cfg(all(test, not(target_os = "linux")))]
 mod audio_buffer_discontinuity_tests {
-    use super::AudioBuffer;
-    use std::sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc, Mutex,
+    use super::{AudioBuffer, AudioLatencyTrim, AUDIO_LATENCY_WINDOW, AUDIO_MAX_STANDING_MS};
+    use ringbuf::{ring_buffer::RbBase, Rb};
+    use std::{
+        sync::{
+            atomic::{AtomicUsize, Ordering},
+            Arc, Mutex,
+        },
+        time::{Duration, Instant},
     };
 
     const BUFFER_CAPACITY: usize = 4;
-    const BUFFER_LEVELS: usize = 30;
+    const SAMPLES_PER_SECOND: usize = 48_000 * 2;
+    const PACKET: [f32; 960] = [0.0; 960];
     const FIRST_INPUT: [f32; 2] = [0.1, 0.2];
     const OVERFLOWING_INPUT: [f32; 3] = [0.3, 0.4, 0.5];
     const OVERSIZED_INPUT: [f32; 5] = [0.6, 0.7, 0.8, 0.9, 1.0];
@@ -2244,7 +2250,7 @@ mod audio_buffer_discontinuity_tests {
         let audio_buffer = AudioBuffer(
             Arc::new(Mutex::new(ringbuf::HeapRb::new(BUFFER_CAPACITY))),
             BUFFER_CAPACITY,
-            [0; BUFFER_LEVELS],
+            AudioLatencyTrim::default(),
             Arc::new(AtomicUsize::new(0)),
         );
 
@@ -2257,6 +2263,38 @@ mod audio_buffer_discontinuity_tests {
         assert_eq!(audio_buffer.3.load(Ordering::Relaxed), 1);
         assert_eq!(audio_buffer.append_pcm2(&OVERSIZED_INPUT), BUFFER_CAPACITY);
         assert_eq!(audio_buffer.3.load(Ordering::Relaxed), 2);
+    }
+
+    fn occupied(audio_buffer: &AudioBuffer) -> usize {
+        audio_buffer.0.lock().unwrap().occupied_len()
+    }
+
+    #[test]
+    fn standing_backlog_is_trimmed_within_a_window() {
+        let mut audio_buffer = AudioBuffer::default();
+        let start = Instant::now();
+        audio_buffer.append_pcm_at(&vec![0.0; SAMPLES_PER_SECOND / 2], start);
+        audio_buffer.append_pcm_at(&PACKET, start + AUDIO_LATENCY_WINDOW);
+        audio_buffer.append_pcm_at(&PACKET, start + AUDIO_LATENCY_WINDOW * 2);
+
+        assert!(occupied(&audio_buffer) <= SAMPLES_PER_SECOND * AUDIO_MAX_STANDING_MS / 1000);
+        assert_eq!(audio_buffer.3.load(Ordering::Relaxed), 1);
+    }
+
+    #[test]
+    fn burst_after_drained_buffer_is_kept() {
+        let mut audio_buffer = AudioBuffer::default();
+        let start = Instant::now();
+        let burst = vec![0.0; SAMPLES_PER_SECOND / 2];
+        audio_buffer.append_pcm_at(&burst, start);
+        audio_buffer.0.lock().unwrap().clear();
+        audio_buffer.append_pcm_at(
+            &burst,
+            start + AUDIO_LATENCY_WINDOW + Duration::from_millis(1),
+        );
+
+        assert_eq!(occupied(&audio_buffer), burst.len());
+        assert_eq!(audio_buffer.3.load(Ordering::Relaxed), 0);
     }
 }
 
@@ -2275,6 +2313,16 @@ impl AudioHandler {
         if !spec.is_valid() {
             bail!("Invalid audio format");
         }
+        // The default target buffer is about two seconds, which plays audio far behind video.
+        const PULSE_TARGET_LATENCY_MS: u64 = 50;
+        let buffer_attr = pulse::def::BufferAttr {
+            maxlength: u32::MAX,
+            tlength: spec.usec_to_bytes(pulse::time::MicroSeconds(PULSE_TARGET_LATENCY_MS * 1000))
+                as u32,
+            prebuf: u32::MAX,
+            minreq: u32::MAX,
+            fragsize: u32::MAX,
+        };
 
         self.simple = Some(Simple::new(
             None,                   // Use the default server
@@ -2284,7 +2332,7 @@ impl AudioHandler {
             "playback",             // Description of our stream
             &spec,                  // Our sample format
             None,                   // Use default channel map
-            None,                   // Use default buffering attributes
+            Some(&buffer_attr),
         )?);
         self.sample_rate = (format0.sample_rate, format0.sample_rate);
         Ok(())
@@ -3881,11 +3929,13 @@ pub fn start_audio_thread() -> MediaSender {
     let (audio_sender, audio_receiver) = mpsc::channel::<MediaData>();
     std::thread::spawn(move || {
         let mut audio_handler = AudioHandler::default();
+        #[cfg(target_os = "linux")]
+        let mut audio_backlog = audio_backlog::AudioBacklog::default();
         loop {
             #[cfg(target_os = "windows")]
             let received = audio_handler.receive_audio(&audio_receiver);
-            #[cfg(not(target_os = "windows"))]
-            let received = audio_receiver.recv();
+            #[cfg(target_os = "linux")]
+            let received = audio_backlog.receive(&audio_receiver);
             if let Ok(data) = received {
                 match data {
                     MediaData::AudioFrame(af) => {
