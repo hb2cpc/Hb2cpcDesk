@@ -179,15 +179,11 @@ pub fn core_main() -> Option<Vec<String>> {
             hbb_common::config::PeerConfig::preload_peers();
         }
         #[cfg(all(windows, feature = "personal-lite"))]
-        if args.is_empty() && !no_server {
-            crate::platform::windows::maybe_auto_enable_unattended();
-        }
-        // With the unattended SYSTEM service running, the server is the service's SYSTEM
-        // `--server`; the UI must only connect to it, never race a second user server.
-        #[cfg(all(windows, feature = "personal-lite"))]
-        let no_server = no_server
-            || (crate::platform::windows::personal_service_installed()
-                && crate::platform::windows::is_self_service_running());
+        crate::platform::windows::start_personal_server_in_background(
+            args.is_empty() && !no_server,
+            no_server,
+        );
+        #[cfg(not(all(windows, feature = "personal-lite")))]
         std::thread::spawn(move || crate::start_server(false, no_server));
         #[cfg(all(windows, feature = "personal"))]
         if !cfg!(feature = "personal-lite") && !no_server {

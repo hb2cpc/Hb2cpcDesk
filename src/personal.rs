@@ -4,6 +4,15 @@ use hbb_common::{bail, config, rendezvous_proto::ConnType, ResultType};
 pub const APP_TITLE: &str = "Hb2cpcDesk";
 const SERVER: &str = "hb2cpc.top";
 
+/// Translations that name RustDesk as this app show this app's name instead; the ones about the
+/// upstream project or its servers keep it.
+pub fn brand_text(key: &str, text: String) -> String {
+    if matches!(key, "powered_by_me" | "server-oss-not-support-tip") || key.starts_with("upgrade_rustdesk_server_pro") {
+        return text;
+    }
+    text.replace("RustDesk", APP_TITLE)
+}
+
 #[cfg(feature = "personal-lite")]
 pub mod background;
 
@@ -205,25 +214,6 @@ pub fn is_dark_theme() -> bool {
         #[cfg(target_os = "linux")]
         _ => crate::platform::linux::is_system_dark_theme(),
     }
-}
-
-// Every Sciter window (main, incoming-connection, remote) gets the personal palette, and
-// the saved theme is applied before the page's own scripts run.
-#[cfg(feature = "personal-lite")]
-pub fn decorate_html(html: String) -> String {
-    let class = if is_dark_theme() {
-        "personal-window darktheme"
-    } else {
-        "personal-window"
-    };
-    // The pages carry Chinese text; without a declared charset Sciter decodes the
-    // embedded bytes with the system ANSI code page.
-    html.replacen("<html", &format!("<html class=\"{class}\""), 1)
-        .replacen(
-            "<head>",
-            "<head><meta http-equiv=\"Content-Type\" content=\"text/html; charset=utf-8\" />",
-            1,
-        )
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux x64 deb of the personal-lite (Sciter) build. Run inside WSL Ubuntu:
+# Linux x64 deb of the personal-lite (GPUI) build. Run inside WSL Ubuntu:
 #   wsl -d Ubuntu-22.04 -- bash /mnt/f/Projects/Hb2cpcDesk/build-personal-linux.sh
 # The Windows checkout is CRLF (core.autocrlf), so the build runs on an LF clone of
 # HEAD plus the uncommitted and untracked files, renormalized through git.
@@ -7,13 +7,12 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")" && pwd)
 W=${W:-$HOME/rustdesk-cross-work}
-SCITER=$REPO/build/personal-tools/libsciter-gtk-x64-f33df075.so
-SCITER_SHA256=a1682fbf55e004f1862d6ace31b5220121d20906bdbf308d0a9237b451e4db86
 FEATURES=personal-lite,hwcodec,unix-file-copy-paste,drm,drm-wake
 export CARGO_HOME=$W/cargo RUSTUP_HOME=$W/rustup VCPKG_ROOT=$W/vcpkg-linux
 export PATH=$W/cargo/bin:$PATH
+# GPUI's Linux dependencies (oo7) need Rust 1.95+; the Windows build uses stable too.
+export RUSTUP_TOOLCHAIN=stable
 
-echo "$SCITER_SHA256  $SCITER" | sha256sum -c --quiet
 JOB=$(mktemp -d "$W/personal-build.XXXXXXXX")
 OUTPUT_JOB=
 cleanup() {
@@ -50,13 +49,11 @@ git -C "$SRC" checkout-index -f -a
 cp "$REPO/res/personal/icon.png" "$SRC/res/personal/icon.png"
 
 cd "$SRC"
-python3 res/inline-sciter.py
 cargo build --locked --release --features "$FEATURES" --bin rustdesk
 BUNDLE=personal-linux-bundle
 rm -rf "$BUNDLE" && mkdir "$BUNDLE"
 cp "$CARGO_TARGET_DIR/release/rustdesk" "$BUNDLE/rustdesk"
 strip "$BUNDLE/rustdesk"
-cp "$SCITER" "$BUNDLE/libsciter-gtk.so"
 python3 build.py --package "$BUNDLE" --drm
 
 DEB=$(ls rustdesk-unattended-wayland-*.deb)

@@ -1,0 +1,19 @@
+[package]
+name = "ui_gpui"
+version = "0.1.0"
+edition = "2024"
+
+# The GPUI interface that replaces the Sciter UI in src/ui/, one window at a time.
+
+[dependencies]
+# GPUI Fast draws menus and popovers past the window edge where GPUI keeps them inside.
+gpui-kit = { version = "=1.0.0", default-features = false, features = ["gpui-fast", "component", "assets", "x11", "web-threads"] }
+raw-window-handle = "0.6"
+# The version GPUI paints frames from; decoded video is wrapped in its buffer types.
+image = { version = "0.25", default-features = false }
+
+[dev-dependencies]
+env_logger = "0.11"
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Foundation"] }

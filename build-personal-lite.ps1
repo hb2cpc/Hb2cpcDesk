@@ -5,9 +5,6 @@
 
 $ErrorActionPreference = 'Stop'
 $toolsRoot = Join-Path $PSScriptRoot 'build/personal-tools'
-$sciterCommit = 'f33df075d9eb2f8d252cb88f1b2c8096e56197ed'
-$sciterRoot = "https://raw.githubusercontent.com/c-smile/sciter-sdk/$sciterCommit"
-$sciterHash = '4D97528E157C55EF1FABE9E37A9697116AB66660D7DA6163F90A3A7ABF80DD56'
 
 function Invoke-Checked([string]$Program, [string[]]$Arguments) {
     & $Program @Arguments
@@ -57,12 +54,9 @@ try {
     }
     $env:PYTHONUTF8 = '1'
     New-Item -ItemType Directory -Path $toolsRoot -Force | Out-Null
-    $sciter = Get-PackageFile 'sciter-x64-f33df075.dll' "$sciterRoot/bin.win/x64/sciter.dll" $sciterHash
-    $sciterLicense = Get-PackageFile 'sciter-f33df075-license.htm' "$sciterRoot/license.htm"
     $displayDriver = Get-PackageFile 'usbmmidd_v2.zip' 'https://github.com/rustdesk-org/rdev/releases/download/usbmmidd_v2/usbmmidd_v2.zip'
 
     Invoke-Checked python @('-c', 'import brotli')
-    Invoke-Checked python @('res/inline-sciter.py')
     Invoke-Checked cargo @('build', '--locked', '--profile', 'release-lite', '--features', 'personal-lite,hwcodec', '--bin', 'rustdesk')
     Invoke-Checked cargo @('build', '--locked', '--release', '-p', 'dylib_virtual_display')
 
@@ -78,8 +72,6 @@ try {
     $entrypoint = 'Hb2cpcDesk.exe'
     Copy-Item -LiteralPath 'target/release-lite/rustdesk.exe' -Destination (Join-Path $bundle $entrypoint)
     Copy-Item -LiteralPath 'target/release/dylib_virtual_display.dll', 'LICENCE' -Destination $bundle
-    Copy-Item -LiteralPath $sciter -Destination (Join-Path $bundle 'sciter.dll')
-    Copy-Item -LiteralPath $sciterLicense -Destination (Join-Path $bundle 'Sciter-license.htm')
     Expand-Archive -LiteralPath $displayDriver -DestinationPath $bundle
 
     $package = 'libs/portable/data.bin'

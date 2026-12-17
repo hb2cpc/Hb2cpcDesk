@@ -1,7 +1,7 @@
 # Hb2cpcDesk
 
 个人远程桌面客户端，基于 [RustDesk](https://github.com/rustdesk/rustdesk) 精简而来，
-只支持 Windows x64 和 Linux x64，界面为内嵌的 Sciter UI（`personal-lite` 特性）。
+只支持 Windows x64 和 Linux x64，界面用 GPUI 绘制（`personal-lite` 特性）。
 
 ## 构建
 
@@ -15,7 +15,7 @@
 
 ## 目录
 
-- `src/` 客户端与被控服务（`src/ui/` 为 Sciter 界面，`src/platform/` 为 Windows/Linux 平台代码）
+- `src/` 客户端与被控服务（`src/gui/` 为 GPUI 界面，`src/platform/` 为 Windows/Linux 平台代码）
 - `libs/` 屏幕采集、输入、剪贴板、虚拟显示器、单文件打包等子库；`libs/hbb_common` 为上游子模块
 - `res/` 图标、Linux 打包文件和 vcpkg 端口补丁
 

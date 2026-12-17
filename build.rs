@@ -24,7 +24,7 @@ fn build_windows() {
     println!("cargo:rerun-if-changed={}", file2);
 }
 
-#[cfg(all(windows, feature = "inline"))]
+#[cfg(windows)]
 fn build_manifest() {
     use std::io::Write;
     if std::env::var("PROFILE").unwrap() == "release" {
@@ -41,8 +41,9 @@ fn build_manifest() {
             .set_language(winapi::um::winnt::MAKELANGID(
                 winapi::um::winnt::LANG_ENGLISH,
                 winapi::um::winnt::SUBLANG_ENGLISH_US,
-            ))
-            .set_manifest_file("res/manifest.xml");
+            ));
+        // No manifest here: gpui embeds its own (PerMonitorV2, Common Controls 6), and a
+        // second one fails to link.
         match res.compile() {
             Err(e) => {
                 write!(std::io::stderr(), "{}", e).unwrap();
@@ -55,7 +56,7 @@ fn build_manifest() {
 
 fn main() {
     hbb_common::gen_version();
-    #[cfg(all(windows, feature = "inline"))]
+    #[cfg(windows)]
     build_manifest();
     #[cfg(windows)]
     build_windows();

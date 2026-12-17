@@ -55,8 +55,8 @@ Version: %s
 Architecture: %s
 Maintainer: rustdesk <info@rustdesk.com>
 Homepage: https://rustdesk.com
-Depends: libgtk-3-0t64 | libgtk-3-0, libxcb-randr0, libxdo3 | libxdo4, libxfixes3, libxcb-shape0, libxcb-xfixes0, libasound2t64 | libasound2, libsystemd0, curl, libva2, libva-drm2, libva-x11-2, libgstreamer-plugins-base1.0-0, gstreamer1.0-pipewire%s
-Recommends: libayatana-appindicator3-1
+Depends: libgtk-3-0t64 | libgtk-3-0, libxcb-randr0, libxdo3 | libxdo4, libxfixes3, libxcb-shape0, libxcb-xfixes0, libasound2t64 | libasound2, libsystemd0, curl, libva2, libva-drm2, libva-x11-2, libgstreamer-plugins-base1.0-0, gstreamer1.0-pipewire, libvulkan1, libxkbcommon0, libxkbcommon-x11-0, libwayland-client0, libfontconfig1%s
+Recommends: libayatana-appindicator3-1, mesa-vulkan-drivers
 Description: A remote control software.
 
 """ % (version, get_deb_arch(), get_deb_extra_depends())
@@ -575,7 +575,7 @@ def md5_file_folder(base_dir):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--package', required=True, help='Folder holding rustdesk and libsciter-gtk.so')
+    parser.add_argument('--package', required=True, help='Folder holding the rustdesk binary')
     parser.add_argument('--drm', action='store_true', help='Bundle libdrmtap for DRM/KMS capture')
     args = parser.parse_args()
     build_deb_from_folder(get_version(), args.package, args.drm)

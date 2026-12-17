@@ -18,6 +18,7 @@ pub use self::rendezvous_mediator::*;
 pub mod common;
 pub mod ipc;
 pub mod ui;
+mod gui;
 mod version;
 pub use version::*;
 use common::*;

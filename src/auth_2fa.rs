@@ -14,7 +14,10 @@ lazy_static::lazy_static! {
     static ref CURRENT_2FA: Mutex<Option<(TOTPInfo, TOTP)>> = Mutex::new(None);
 }
 
+#[cfg(not(feature = "personal"))]
 const ISSUER: &str = "RustDesk";
+#[cfg(feature = "personal")]
+const ISSUER: &str = crate::personal::APP_TITLE;
 const TAG_LOGIN: &str = "Connection";
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

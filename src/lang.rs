@@ -282,6 +282,8 @@ pub fn translate_locale(name: String, locale: &str) -> String {
                 }
             }
         }
+        #[cfg(feature = "personal")]
+        let s = crate::personal::brand_text(&name, s);
         s
     };
     if let Some(v) = m.get(&name as &str) {

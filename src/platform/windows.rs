@@ -1483,6 +1483,22 @@ reg add \"HKLM\\Software\\Microsoft\\Windows\\CurrentVersion\\Policies\\System\"
     }
 }
 
+// Restarting the service a quit stopped takes a second or more, so it runs beside the main
+// window instead of before it. The order inside the thread is kept: the service's SYSTEM
+// `--server` takes the main IPC pipe first, and with it running the UI must only connect to it,
+// never race a second user server.
+#[cfg(feature = "personal-lite")]
+pub fn start_personal_server_in_background(enable_unattended: bool, no_server: bool) {
+    std::thread::spawn(move || {
+        if enable_unattended {
+            maybe_auto_enable_unattended();
+        }
+        let no_server =
+            no_server || (personal_service_installed() && is_self_service_running());
+        crate::start_server(false, no_server);
+    });
+}
+
 #[cfg(feature = "personal-lite")]
 pub fn defer_personal_service_upgrade_at_logon() -> bool {
     is_personal_autostart_launch() && personal_service_upgrade::pending().is_some()
@@ -1506,11 +1522,11 @@ fn start_personal_service() -> bool {
 #[cfg(feature = "personal-lite")]
 fn wait_for_personal_service_ipc() -> bool {
     // Wait for the service's `--server`, so the UI connects to it instead of finding no server.
-    for _ in 0..20 {
+    for _ in 0..100 {
         if matches!(crate::ipc::get_config("id"), Ok(Some(_))) {
             return true;
         }
-        std::thread::sleep(std::time::Duration::from_millis(500));
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
     log::warn!("unattended: the service did not start");
     is_self_service_running()
@@ -2741,6 +2757,11 @@ static PERSONAL_LITE_HIDE_PENDING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 #[cfg(feature = "personal-lite")]
 const PERSONAL_LITE_TRAY_READY: u32 = WM_APP + 7;
+#[cfg(feature = "personal-lite")]
+const PERSONAL_LITE_SHOW_INSTANTLY: u32 = WM_APP + 8;
+// GPUI uses timer id 1 on this window.
+#[cfg(feature = "personal-lite")]
+const PERSONAL_LITE_TRANSITIONS_TIMER: usize = 0x4854_5254;
 
 #[cfg(feature = "personal-lite")]
 pub(crate) fn notify_personal_lite_tray_ready() {
@@ -2778,6 +2799,16 @@ pub fn attach_personal_lite_window(window: HWND) {
             ShowWindow(window, visibility);
             return 0;
         }
+        if message == PERSONAL_LITE_SHOW_INSTANTLY {
+            set_personal_lite_transitions(window, false);
+            SetTimer(window, PERSONAL_LITE_TRANSITIONS_TIMER, 1000, None);
+            return 0;
+        }
+        if message == WM_TIMER && wparam == PERSONAL_LITE_TRANSITIONS_TIMER {
+            KillTimer(window, PERSONAL_LITE_TRANSITIONS_TIMER);
+            set_personal_lite_transitions(window, true);
+            return 0;
+        }
         if message == WM_NCDESTROY {
             PERSONAL_LITE_WINDOW.store(0, Ordering::Release);
         }
@@ -2788,6 +2819,33 @@ pub fn attach_personal_lite_window(window: HWND) {
         PERSONAL_LITE_WINDOW.store(window as usize, Ordering::Release);
     }
     unsafe { SetPropW(window, wide_string(PERSONAL_LITE_MAIN_PROP).as_ptr(), 1 as _) };
+}
+
+// Windows zooms a window in the first time it is shown -- from the tray, after a login autostart
+// created it hidden -- and animates every restore from minimized, which made opening from the
+// tray lag by up to 0.3 s. The tray turns the transitions off for its own show only; DWM decides
+// on the animation as the window appears, so they come back a second later for minimize and
+// maximize.
+#[cfg(feature = "personal-lite")]
+fn set_personal_lite_transitions(window: HWND, enabled: bool) {
+    use windows::{
+        core::BOOL,
+        Win32::{
+            Foundation::HWND,
+            Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_TRANSITIONS_FORCEDISABLED},
+        },
+    };
+    let disabled = BOOL::from(!enabled);
+    if let Err(err) = unsafe {
+        DwmSetWindowAttribute(
+            HWND(window as _),
+            DWMWA_TRANSITIONS_FORCEDISABLED,
+            &disabled as *const _ as _,
+            std::mem::size_of::<BOOL>() as u32,
+        )
+    } {
+        log::warn!("Cannot change window transitions: {err}");
+    }
 }
 
 #[cfg(feature = "personal-lite")]
@@ -2850,6 +2908,8 @@ pub fn show_personal_main_window() -> bool {
         }
         #[cfg(feature = "personal-lite")]
         PERSONAL_LITE_HIDE_PENDING.store(false, Ordering::Relaxed);
+        #[cfg(feature = "personal-lite")]
+        SendMessageW(window, PERSONAL_LITE_SHOW_INSTANTLY, 0, 0);
         ShowWindowAsync(window, SW_RESTORE);
         SetForegroundWindow(window);
         true

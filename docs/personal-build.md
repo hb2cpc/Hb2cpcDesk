@@ -7,14 +7,16 @@
 
 双击根目录的 \`build-personal.cmd\` 构建，分发文件是
 \`build/personal/Hb2cpcDesk.exe\`。编译使用 Rust、Visual Studio C++、
-LLVM、vcpkg 和装有 Brotli 的 Python。构建时验证 Sciter DLL 的固定 SHA-256，
-打包并校验内嵌文件后替换旧 EXE。
+LLVM、vcpkg 和装有 Brotli 的 Python。打包并校验内嵌文件后替换旧 EXE。
 
 2026-12-15 起仓库只保留 Windows x64 和 Linux x64：Flutter 界面、macOS、iOS、Android、
 Web 以及上游的打包、CI 和多语言文档均已删除，`build.py` 只剩 Linux deb 打包。
 下方 Flutter 和 Android 相关的内容是历史记录，对应的文件已不存在。
 
-- 普通 Windows x64 使用内嵌的 Sciter 界面，可主动连接也可被控。主界面的设备区
+2026-12-16 起所有窗口改用 GPUI 绘制（`src/gui/`），Sciter 界面、`sciter.dll`、
+`libsciter-gtk.so` 和 `inline` 特性均已删除。下方提到 Sciter 的内容是历史记录。
+
+- 普通 Windows x64 使用 GPUI 界面，可主动连接也可被控。主界面的设备区
   提供「最近会话」和「收藏」，通过设备菜单管理收藏。「设置」从主界面右上角打开。
 - 设置按常规、安全、网络、画面与性能、音频、录屏和关于分组。默认编解码提供自动、
   VP8、VP9、AV1、H.264 和 H.265，新设备使用该默认值，已保存的设备可在远控窗口单独调整。
