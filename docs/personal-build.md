@@ -16,6 +16,14 @@ Web 以及上游的打包、CI 和多语言文档均已删除，`build.py` 只�
 2026-12-16 起所有窗口改用 GPUI 绘制（`src/gui/`），Sciter 界面、`sciter.dll`、
 `libsciter-gtk.so` 和 `inline` 特性均已删除。下方提到 Sciter 的内容是历史记录。
 
+2026-12-17 整理：删除 GPUI 迁移后已无调用方的代码（`ui_interface.rs`、`ui_session_interface.rs`、
+`common.rs`、`ipc.rs`、`platform/windows.rs` 中原供 Sciter 调用的函数，`hbbs_http/downloader.rs`，
+`windows.cc` 的低级键盘钩子等），以及过时的 `src/ui/inline.rs`、`libs/portable/Cargo.lock` 和
+`build/personal-tools` 里的 Sciter 运行库。根 crate 改用与 GPUI 相同的 `image 0.25`，只开
+ico/jpeg/png/webp，不再带第二份全格式解码器；打包的 brotli 窗口由 4 MiB 提高到 16 MiB（仍是
+标准 brotli）。单文件 EXE 由 12.38MB 降到 11.93MB。libaom 改为仅实时编码、关闭高位深可再省
+约 1MB，但项目内 vcpkg 会因工具链变化重建全部依赖（含 FFmpeg），暂未做。
+
 - 普通 Windows x64 使用 GPUI 界面，可主动连接也可被控。主界面的设备区
   提供「最近会话」和「收藏」，通过设备菜单管理收藏。「设置」从主界面右上角打开。
 - 设置按常规、安全、网络、画面与性能、音频、录屏和关于分组。默认编解码提供自动、
