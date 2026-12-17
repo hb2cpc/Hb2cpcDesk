@@ -135,10 +135,6 @@ pub const MSG_HEADER_SIZE: usize = 5;
 /// 16MB should be more than enough for any legitimate terminal data.
 const MAX_PAYLOAD_SIZE: usize = 16 * 1024 * 1024;
 
-/// Timeout in milliseconds to wait for helper process to exit gracefully before force termination.
-/// Using 500ms to allow helper process enough time to clean up, especially under high system load.
-pub const HELPER_GRACEFUL_EXIT_TIMEOUT_MS: u64 = 500;
-
 /// Information about a launched helper process.
 /// Contains both the process handle and PID for tracking and status checks.
 #[derive(Debug)]

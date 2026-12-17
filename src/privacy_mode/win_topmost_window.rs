@@ -183,11 +183,6 @@ impl PrivacyModeImpl {
         }
     }
 
-    #[inline]
-    pub fn get_hwnd(&self) -> u64 {
-        self.hwnd
-    }
-
     pub fn start(&mut self) -> ResultType<()> {
         if self.handlers.hprocess != 0 {
             return Ok(());

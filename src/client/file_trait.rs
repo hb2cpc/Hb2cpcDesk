@@ -1,4 +1,3 @@
-use hbb_common::log;
 use base::{fs, message_proto::*};
 
 use super::{Data, Interface};
@@ -18,18 +17,6 @@ pub trait FileManager: Interface {
 
     fn cancel_job(&self, id: i32) {
         self.send(Data::CancelJob(id));
-    }
-
-    fn read_empty_dirs(&self, path: String, include_hidden: bool) {
-        let mut msg_out = Message::new();
-        let mut file_action = FileAction::new();
-        file_action.set_read_empty_dirs(ReadEmptyDirs {
-            path,
-            include_hidden,
-            ..Default::default()
-        });
-        msg_out.set_file_action(file_action);
-        self.send(Data::Message(msg_out));
     }
 
     fn read_remote_dir(&self, path: String, include_hidden: bool) {
@@ -116,28 +103,6 @@ pub trait FileManager: Interface {
 
     fn resume_job(&self, id: i32, is_remote: bool) {
         self.send(Data::ResumeJob((id, is_remote)));
-    }
-
-    fn set_confirm_override_file(
-        &self,
-        id: i32,
-        file_num: i32,
-        need_override: bool,
-        remember: bool,
-        is_upload: bool,
-    ) {
-        log::info!(
-            "confirm file transfer, job: {}, need_override: {}",
-            id,
-            need_override
-        );
-        self.send(Data::SetConfirmOverrideFile((
-            id,
-            file_num,
-            need_override,
-            remember,
-            is_upload,
-        )));
     }
 
     fn rename_file(&self, act_id: i32, path: String, new_name: String, is_remote: bool) {

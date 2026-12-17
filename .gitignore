@@ -4,8 +4,6 @@
 .idea
 .DS_Store
 .env
-libsciter-gtk.so
-src/ui/inline.rs
 extractor
 __pycache__
 src/version.rs
@@ -16,7 +14,6 @@ cert.pfx
 *png
 *svg
 *jpg
-sciter.dll
 **pdb
 *deb
 rustdesk

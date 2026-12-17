@@ -92,15 +92,6 @@ lazy_static::lazy_static! {
     static ref TERMINAL_TASKS: Arc<Mutex<Vec<Box<dyn Child + Send + Sync>>>> = Arc::new(Mutex::new(Vec::new()));
 }
 
-/// Service metadata that is sent to clients
-#[derive(Clone, Debug)]
-pub struct ServiceMetadata {
-    pub service_id: String,
-    pub created_at: Instant,
-    pub terminal_count: usize,
-    pub is_persistent: bool,
-}
-
 /// Generate a new persistent service ID
 pub fn generate_service_id() -> String {
     format!("ts_{}", uuid::Uuid::new_v4())
@@ -190,22 +181,6 @@ fn remove_service(service_id: &str) {
             session.stop();
         }
     }
-}
-
-/// List all active terminal services
-pub fn list_services() -> Vec<ServiceMetadata> {
-    let services = TERMINAL_SERVICES.lock().unwrap();
-    services
-        .iter()
-        .filter_map(|(id, service)| {
-            service.lock().ok().map(|svc| ServiceMetadata {
-                service_id: id.clone(),
-                created_at: svc.created_at,
-                terminal_count: svc.sessions.len(),
-                is_persistent: svc.is_persistent,
-            })
-        })
-        .collect()
 }
 
 /// Get service by ID
@@ -359,10 +334,6 @@ impl DerefMut for TerminalService {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.sp
     }
-}
-
-pub fn get_service_name(source: VideoSource, idx: usize) -> String {
-    format!("{}{}", source.service_name_prefix(), idx)
 }
 
 pub fn new(
@@ -887,44 +858,6 @@ impl PersistentTerminalService {
         self.last_activity = Instant::now();
     }
 
-    /// Get list of terminal metadata
-    pub fn list_terminals(&self) -> Vec<(i32, String, u32, Instant)> {
-        self.sessions
-            .iter()
-            .map(|(id, session)| {
-                let s = session.lock().unwrap();
-                (*id, s.title.clone(), s.pid, s.created_at)
-            })
-            .collect()
-    }
-
-    /// Get buffered output for a terminal
-    pub fn get_terminal_buffer(&self, terminal_id: i32, max_bytes: usize) -> Option<Vec<u8>> {
-        self.sessions.get(&terminal_id).map(|session| {
-            let session = session.lock().unwrap();
-            session.output_buffer.get_recent(max_bytes)
-        })
-    }
-
-    /// Get terminal info for recovery
-    pub fn get_terminal_info(&self, terminal_id: i32) -> Option<(u16, u16, Vec<u8>)> {
-        self.sessions.get(&terminal_id).map(|session| {
-            let session = session.lock().unwrap();
-            (
-                session.rows,
-                session.cols,
-                session
-                    .output_buffer
-                    .get_recent(DEFAULT_RECONNECT_BUFFER_BYTES),
-            )
-        })
-    }
-
-    /// Check if service has active terminals
-    pub fn has_active_terminals(&self) -> bool {
-        !self.sessions.is_empty()
-    }
-
     fn reset_status(&mut self, is_persistent: bool) {
         self.is_persistent = is_persistent;
         self.needs_session_sync = true;
@@ -970,10 +903,6 @@ impl TerminalServiceProxy {
             #[cfg(target_os = "windows")]
             user_token: _user_token,
         }
-    }
-
-    pub fn get_service_id(&self) -> &str {
-        &self.service_id
     }
 
     pub fn handle_action(&mut self, action: &TerminalAction) -> Result<Option<TerminalResponse>> {
@@ -2019,13 +1948,6 @@ impl TerminalServiceProxy {
         responses
     }
 
-    /// Cleanup when connection drops
-    pub fn on_disconnect(&self) {
-        if !self.is_persistent {
-            // Remove non-persistent service
-            remove_service(&self.service_id);
-        }
-    }
 }
 
 #[cfg(test)]

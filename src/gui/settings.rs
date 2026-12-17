@@ -7,7 +7,7 @@ use ui_gpui::gpui_kit::{
         button::{Button, ButtonVariants as _},
         menu::{DropdownMenu as _, PopupMenuItem},
         switch::Switch,
-        Disableable as _, Sizable as _,
+        Disableable as _,
     },
     prelude::FluentBuilder as _,
     *,

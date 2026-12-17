@@ -20,7 +20,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use crate::common::SOFTWARE_UPDATE_URL;
 use crate::ipc;
 
 type Message = RendezvousMessage;
@@ -33,13 +32,6 @@ pub struct UiStatus {
     pub key_confirmed: bool,
     pub mouse_time: i64,
     pub id: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct LoginDeviceInfo {
-    pub os: String,
-    pub r#type: String,
-    pub name: String,
 }
 
 lazy_static::lazy_static! {
@@ -65,47 +57,6 @@ lazy_static::lazy_static! {
 #[cfg(target_os = "windows")]
 lazy_static::lazy_static! {
     pub static ref IS_FILE_TRANSFER_ENABLED: Arc<Mutex<Option<bool>>> = Arc::new(Mutex::new(None));
-}
-
-const INIT_ASYNC_JOB_STATUS: &str = " ";
-
-#[inline]
-pub fn goto_install() {
-    allow_err!(crate::run_me(vec!["--install"]));
-    std::process::exit(0);
-}
-
-#[inline]
-pub fn install_me(_options: String, _path: String, _silent: bool, _debug: bool) {
-    #[cfg(windows)]
-    std::thread::spawn(move || {
-        allow_err!(crate::platform::windows::install_me(
-            &_options, _path, _silent, _debug
-        ));
-        std::process::exit(0);
-    });
-}
-
-#[inline]
-pub fn update_me(_path: String) {
-    goto_install();
-}
-
-#[inline]
-pub fn run_without_install() {
-    crate::run_me(vec!["--noinstall"]).ok();
-    std::process::exit(0);
-}
-
-#[inline]
-pub fn show_run_without_install() -> bool {
-    let mut it = std::env::args();
-    if let Some(tmp) = it.next() {
-        if crate::is_setup(&tmp) {
-            return it.next() == None;
-        }
-    }
-    false
 }
 
 #[inline]
@@ -299,79 +250,8 @@ pub fn set_option(key: String, value: String) {
 }
 
 #[inline]
-pub fn install_path() -> String {
-    #[cfg(windows)]
-    return crate::platform::windows::get_install_info().1;
-    #[cfg(not(windows))]
-    return "".to_owned();
-}
-
-#[inline]
-pub fn install_options() -> String {
-    #[cfg(windows)]
-    return crate::platform::windows::get_install_options();
-    #[cfg(not(windows))]
-    return "{}".to_owned();
-}
-
-#[inline]
-pub fn get_socks() -> Vec<String> {
-    let s = ipc::get_socks();
-    match s {
-        None => Vec::new(),
-        Some(s) => {
-            let mut v = Vec::new();
-            v.push(s.proxy);
-            v.push(s.username);
-            v.push(s.password);
-            v
-        }
-    }
-}
-
-#[inline]
-pub fn set_socks(proxy: String, username: String, password: String) {
-    let socks = config::Socks5Server {
-        proxy,
-        username,
-        password,
-    };
-    ipc::set_socks(socks).ok();
-}
-
-#[inline]
 pub fn is_installed() -> bool {
     crate::platform::is_installed()
-}
-
-#[inline]
-pub fn is_share_rdp() -> bool {
-    #[cfg(windows)]
-    return crate::platform::windows::is_share_rdp();
-    #[cfg(not(windows))]
-    return false;
-}
-
-#[inline]
-pub fn set_share_rdp(_enable: bool) {
-    #[cfg(windows)]
-    crate::platform::windows::set_share_rdp(_enable);
-}
-
-#[inline]
-pub fn is_installed_lower_version() -> bool {
-    #[cfg(not(windows))]
-    return false;
-    #[cfg(windows)]
-    {
-        let b = crate::platform::windows::get_reg("BuildDate");
-        return crate::BUILD_DATE.cmp(&b).is_gt();
-    }
-}
-
-#[inline]
-pub fn get_mouse_time() -> f64 {
-    UI_STATUS.lock().unwrap().mouse_time as f64
 }
 
 #[inline]
@@ -455,21 +335,6 @@ pub fn store_fav(fav: Vec<String>) {
 }
 
 #[inline]
-pub fn is_process_trusted(_prompt: bool) -> bool {
-    return true;
-}
-
-#[inline]
-pub fn is_can_screen_recording(_prompt: bool) -> bool {
-    return true;
-}
-
-#[inline]
-pub fn is_installed_daemon(_prompt: bool) -> bool {
-    return true;
-}
-
-#[inline]
 pub fn get_error() -> String {
     #[cfg(target_os = "linux")]
     {
@@ -487,33 +352,6 @@ pub fn get_error() -> String {
         }
     }
     return "".to_owned();
-}
-
-#[inline]
-pub fn is_login_wayland() -> bool {
-    #[cfg(target_os = "linux")]
-    return crate::platform::linux::is_login_wayland();
-    #[cfg(not(target_os = "linux"))]
-    return false;
-}
-
-#[inline]
-pub fn current_is_wayland() -> bool {
-    #[cfg(target_os = "linux")]
-    return crate::platform::linux::current_is_wayland();
-    #[cfg(not(target_os = "linux"))]
-    return false;
-}
-
-#[inline]
-pub fn get_new_version() -> String {
-    (*SOFTWARE_UPDATE_URL
-        .lock()
-        .unwrap()
-        .rsplit('/')
-        .next()
-        .unwrap_or(""))
-    .to_string()
 }
 
 #[inline]
@@ -548,78 +386,6 @@ pub fn remove_discovered(id: String) {
     let mut peers = config::LanPeers::load().peers;
     peers.retain(|x| x.id != id);
     config::LanPeers::store(&peers);
-}
-
-#[inline]
-pub fn get_uuid() -> String {
-    crate::encode64(hbb_common::get_uuid())
-}
-
-#[inline]
-pub fn get_init_async_job_status() -> String {
-    INIT_ASYNC_JOB_STATUS.to_string()
-}
-
-#[inline]
-pub fn reset_async_job_status() {
-    *ASYNC_JOB_STATUS.lock().unwrap() = get_init_async_job_status();
-}
-
-#[inline]
-pub fn http_request(url: String, method: String, body: Option<String>, header: String) {
-    // Respond to concurrent requests for resources
-    let current_request = ASYNC_HTTP_STATUS.clone();
-    current_request
-        .lock()
-        .unwrap()
-        .insert(url.clone(), " ".to_owned());
-    std::thread::spawn(move || {
-        let res = match crate::http_request_sync(url.clone(), method, body, header) {
-            Err(err) => {
-                log::error!("{}", err);
-                err.to_string()
-            }
-            Ok(text) => text,
-        };
-        current_request.lock().unwrap().insert(url, res);
-    });
-}
-
-#[inline]
-pub fn get_async_http_status(url: String) -> Option<String> {
-    match ASYNC_HTTP_STATUS.lock().unwrap().get(&url) {
-        None => None,
-        Some(_str) => Some(_str.to_string()),
-    }
-}
-
-#[inline]
-pub fn post_request(url: String, body: String, header: String) {
-    *ASYNC_JOB_STATUS.lock().unwrap() = " ".to_owned();
-    std::thread::spawn(move || {
-        *ASYNC_JOB_STATUS.lock().unwrap() = match crate::post_request_sync(url, body, &header) {
-            Err(err) => err.to_string(),
-            Ok(text) => text,
-        };
-    });
-}
-
-#[inline]
-pub fn get_async_job_status() -> String {
-    ASYNC_JOB_STATUS.lock().unwrap().clone()
-}
-
-#[inline]
-pub fn get_langs() -> String {
-    use serde_json::json;
-    let hide_cjk = crate::lang::cjk_ui_unavailable();
-    let mut x: Vec<(&str, String)> = crate::lang::LANGS
-        .iter()
-        .filter(|a| !hide_cjk || !crate::lang::is_cjk_lang(a.0))
-        .map(|a| (a.0, format!("{} ({})", a.1, a.0)))
-        .collect();
-    x.sort_by(|a, b| a.0.cmp(b.0));
-    json!(x).to_string()
 }
 
 // Preserve relative paths for existing configurations and only remove accidental
@@ -765,23 +531,6 @@ pub enum DeployResult {
     Error(String),
 }
 
-impl DeployResult {
-    pub fn message(&self) -> String {
-        match self {
-            Self::Ok => "".to_owned(),
-            Self::NotEnabled => "The server does not require explicit deployment.".to_owned(),
-            Self::InvalidInput => "Invalid input.".to_owned(),
-            Self::IdTaken(id) => {
-                format!(
-                    "Id `{}` is already used by another machine on the server.",
-                    id
-                )
-            }
-            Self::Error(err) => err.clone(),
-        }
-    }
-}
-
 pub fn deploy_device(token: String, new_id: Option<String>) -> DeployResult {
     if Config::no_register_device() {
         return DeployResult::Error("Cannot deploy an unregistrable device!".to_owned());
@@ -845,11 +594,6 @@ pub fn has_hwcodec() -> bool {
 #[inline]
 pub fn has_vram() -> bool {
     cfg!(feature = "vram")
-}
-
-#[inline]
-pub fn is_root() -> bool {
-    crate::platform::is_root()
 }
 
 pub fn check_zombie() {
@@ -960,25 +704,6 @@ fn check_connect_status(reconnect: bool) -> mpsc::UnboundedSender<ipc::Data> {
     let (tx, rx) = mpsc::unbounded_channel::<ipc::Data>();
     std::thread::spawn(move || check_connect_status_(reconnect, rx));
     tx
-}
-
-pub fn get_fingerprint() -> String {
-    return ipc::get_fingerprint();
-}
-
-#[inline]
-pub fn get_login_device_info() -> LoginDeviceInfo {
-    LoginDeviceInfo {
-        // std::env::consts::OS is better than whoami::platform() here.
-        os: std::env::consts::OS.to_owned(),
-        r#type: "client".to_owned(),
-        name: crate::common::hostname(),
-    }
-}
-
-#[inline]
-pub fn get_login_device_info_json() -> String {
-    serde_json::to_string(&get_login_device_info()).unwrap_or("{}".to_string())
 }
 
 // notice: avoiding create ipc connection repeatedly,
@@ -1222,10 +947,6 @@ pub fn handle_relay_id(id: &str) -> &str {
     }
 }
 
-pub fn support_remove_wallpaper() -> bool {
-    return crate::platform::WallPaperRemover::support();
-}
-
 pub fn has_valid_2fa() -> bool {
     let raw = get_option("2fa");
     crate::auth_2fa::get_2fa(Some(raw)).is_some()
@@ -1243,20 +964,6 @@ pub fn verify2fa(code: String) -> bool {
     res
 }
 
-pub fn has_valid_bot() -> bool {
-    crate::auth_2fa::TelegramBot::get().map_or(false, |bot| bot.is_some())
-}
-
-pub fn verify_bot(token: String) -> String {
-    match crate::auth_2fa::get_chatid_telegram(&token) {
-        Err(err) => err.to_string(),
-        Ok(None) => {
-            "To activate the bot, simply send a message beginning with a forward slash (\"/\") like \"/hello\" to its chat.".to_owned()
-        }
-        _ => "".to_owned(),
-    }
-}
-
 pub fn check_hwcodec() {
     #[cfg(feature = "hwcodec")]
     {
@@ -1272,12 +979,6 @@ pub fn check_hwcodec() {
             }
         })
     }
-}
-
-pub fn is_remote_modify_enabled_by_control_permissions() -> Option<bool> {
-    *IS_REMOTE_MODIFY_ENABLED_BY_CONTROL_PERMISSIONS
-        .lock()
-        .unwrap()
 }
 
 #[cfg(test)]

@@ -86,8 +86,6 @@ use std::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-// IPC actions here.
-pub const IPC_ACTION_CLOSE: &str = "close";
 #[cfg(target_os = "windows")]
 const PORTABLE_SERVICE_IPC_HANDSHAKE_TIMEOUT_MS: u64 = 3_000;
 #[cfg(target_os = "windows")]
@@ -1549,17 +1547,6 @@ pub async fn set_config_async(name: &str, value: String) -> ResultType<()> {
 }
 
 #[tokio::main(flavor = "current_thread")]
-pub async fn set_data(data: &Data) -> ResultType<()> {
-    set_data_async(data).await
-}
-
-async fn set_data_async(data: &Data) -> ResultType<()> {
-    let mut c = connect(1000, "").await?;
-    c.send(data).await?;
-    Ok(())
-}
-
-#[tokio::main(flavor = "current_thread")]
 pub async fn set_config(name: &str, value: String) -> ResultType<()> {
     set_config_async(name, value).await
 }
@@ -1606,20 +1593,6 @@ pub fn is_permanent_password_set() -> bool {
     }
     log::warn!("Failed to query permanent password state from daemon");
     false
-}
-
-pub fn is_permanent_password_preset() -> bool {
-    if let Ok(Some(v)) = get_config("permanent-password-is-preset") {
-        let v = v.trim();
-        return v == "Y";
-    }
-    false
-}
-
-pub fn get_fingerprint() -> String {
-    get_config("fingerprint")
-        .unwrap_or_default()
-        .unwrap_or_default()
 }
 
 pub fn set_permanent_password(v: String) -> ResultType<()> {
@@ -1715,14 +1688,6 @@ pub async fn get_options() -> HashMap<String, String> {
     get_options_async().await
 }
 
-pub async fn get_option_async(key: &str) -> String {
-    if let Some(v) = get_options_async().await.get(key) {
-        v.clone()
-    } else {
-        "".to_owned()
-    }
-}
-
 pub fn set_option(key: &str, value: &str) {
     let mut options = get_options();
     if value.is_empty() {
@@ -1770,42 +1735,6 @@ pub async fn get_rendezvous_servers(ms_timeout: u64) -> Vec<String> {
     return Config::get_rendezvous_servers();
 }
 
-#[inline]
-async fn get_socks_(ms_timeout: u64) -> ResultType<Option<config::Socks5Server>> {
-    let mut c = connect(ms_timeout, "").await?;
-    c.send(&Data::Socks(None)).await?;
-    if let Some(Data::Socks(value)) = c.next_timeout(ms_timeout).await? {
-        Config::set_socks(value.clone());
-        Ok(value)
-    } else {
-        Ok(Config::get_socks())
-    }
-}
-
-pub async fn get_socks_async(ms_timeout: u64) -> Option<config::Socks5Server> {
-    get_socks_(ms_timeout).await.unwrap_or(Config::get_socks())
-}
-
-#[tokio::main(flavor = "current_thread")]
-pub async fn get_socks() -> Option<config::Socks5Server> {
-    get_socks_async(1_000).await
-}
-
-#[tokio::main(flavor = "current_thread")]
-pub async fn set_socks(value: config::Socks5Server) -> ResultType<()> {
-    let _nat = CheckTestNatType::new();
-    Config::set_socks(if value.proxy.is_empty() {
-        None
-    } else {
-        Some(value.clone())
-    });
-    connect(1_000, "")
-        .await?
-        .send(&Data::Socks(Some(value)))
-        .await?;
-    Ok(())
-}
-
 async fn get_socks_ws_(ms_timeout: u64) -> ResultType<(Option<config::Socks5Server>, String)> {
     let mut c = connect(ms_timeout, "").await?;
     c.send(&Data::SocksWs(None)).await?;
@@ -1829,9 +1758,6 @@ pub async fn get_socks_ws() -> (Option<config::Socks5Server>, String) {
     ))
 }
 
-pub fn get_proxy_status() -> bool {
-    Config::get_socks().is_some()
-}
 #[tokio::main(flavor = "current_thread")]
 pub async fn test_rendezvous_server() -> ResultType<()> {
     let mut c = connect(1000, "").await?;
@@ -1844,23 +1770,6 @@ pub async fn notify_deployed() -> ResultType<()> {
     let mut c = connect(1000, "").await?;
     c.send(&Data::Deployed).await?;
     Ok(())
-}
-
-#[tokio::main(flavor = "current_thread")]
-pub async fn send_url_scheme(url: String) -> ResultType<()> {
-    connect(1_000, "_url")
-        .await?
-        .send(&Data::UrlLink(url))
-        .await?;
-    Ok(())
-}
-
-// Emit `close` events to ipc.
-pub fn close_all_instances() -> ResultType<bool> {
-    match crate::ipc::send_url_scheme(IPC_ACTION_CLOSE.to_owned()) {
-        Ok(_) => Ok(true),
-        Err(err) => Err(err),
-    }
 }
 
 #[cfg(windows)]
@@ -1962,20 +1871,6 @@ pub async fn hwcodec_process() {
     }
 }
 
-#[tokio::main(flavor = "current_thread")]
-pub async fn get_wayland_screencast_restore_token(key: String) -> ResultType<String> {
-    let v = handle_wayland_screencast_restore_token(key, "get".to_owned()).await?;
-    Ok(v.unwrap_or_default())
-}
-
-#[tokio::main(flavor = "current_thread")]
-pub async fn clear_wayland_screencast_restore_token(key: String) -> ResultType<bool> {
-    if let Some(v) = handle_wayland_screencast_restore_token(key, "clear".to_owned()).await? {
-        return Ok(v.is_empty());
-    }
-    return Ok(false);
-}
-
 #[cfg(target_os = "linux")]
 #[tokio::main(flavor = "current_thread")]
 pub async fn get_terminal_session_count() -> ResultType<usize> {
@@ -2049,31 +1944,6 @@ pub async fn get_terminal_session_count() -> ResultType<usize> {
     } else {
         Ok(0)
     }
-}
-
-async fn handle_wayland_screencast_restore_token(
-    key: String,
-    value: String,
-) -> ResultType<Option<String>> {
-    let ms_timeout = 1_000;
-    let mut c = connect(ms_timeout, "").await?;
-    c.send(&Data::WaylandScreencastRestoreToken((key, value)))
-        .await?;
-    if let Some(Data::WaylandScreencastRestoreToken((_key, v))) = c.next_timeout(ms_timeout).await?
-    {
-        return Ok(Some(v));
-    }
-    return Ok(None);
-}
-
-#[tokio::main(flavor = "current_thread")]
-pub async fn set_install_option(k: String, v: String) -> ResultType<()> {
-    if let Ok(mut c) = connect(1000, "").await {
-        c.send(&&Data::InstallOption(Some((k, v)))).await?;
-        // do not put below before connect, because we need to check should_exit
-        c.next_timeout(1000).await.ok();
-    }
-    Ok(())
 }
 
 #[cfg(test)]

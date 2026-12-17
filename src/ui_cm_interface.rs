@@ -6,7 +6,7 @@ use crate::{clipboard::ClipboardSide, ipc::ClipboardNonFile};
 use base::config::keys::*;
 use base::fs::serialize_transfer_job;
 use base::{
-    config::keys::{OPTION_ENABLE_PERM_CHANGE_IN_ACCEPT_WINDOW, OPTION_FILE_TRANSFER_MAX_FILES},
+    config::keys::OPTION_FILE_TRANSFER_MAX_FILES,
     fs::{self, get_string, is_write_need_confirmation, new_send_confirm, DigestCheckResult},
     message_proto::*,
 };
@@ -16,8 +16,8 @@ use hbb_common::tokio::sync::mpsc::unbounded_channel;
 #[cfg(target_os = "windows")]
 use hbb_common::tokio::sync::Mutex as TokioMutex;
 use hbb_common::{
-    allow_err, bail,
-    config::{option2bool, Config},
+    allow_err,
+    config::Config,
     log,
     protobuf::Message as _,
     tokio::{
@@ -354,36 +354,6 @@ pub fn close_window(id: i32) {
 #[inline]
 pub fn remove(id: i32) {
     CLIENTS.write().unwrap().remove(&id);
-}
-
-// server mode send chat to peer
-#[inline]
-pub fn send_chat(id: i32, text: String) {
-    let clients = CLIENTS.read().unwrap();
-    if let Some(client) = clients.get(&id) {
-        allow_err!(client.tx.send(Data::ChatMessage { text }));
-    }
-}
-
-#[inline]
-pub fn switch_permission(id: i32, name: String, enabled: bool) {
-    let is_keyboard_permission = false;
-    if !option2bool(
-        OPTION_ENABLE_PERM_CHANGE_IN_ACCEPT_WINDOW,
-        &crate::get_builtin_option(OPTION_ENABLE_PERM_CHANGE_IN_ACCEPT_WINDOW),
-    ) && !is_keyboard_permission
-    {
-        log::info!(
-            "blocked cm switch_permission by policy, conn_id={}, permission={}, enabled={}",
-            id,
-            name,
-            enabled
-        );
-        return;
-    }
-    if let Some(client) = CLIENTS.read().unwrap().get(&id) {
-        allow_err!(client.tx.send(Data::SwitchPermission { name, enabled }));
-    };
 }
 
 #[inline]

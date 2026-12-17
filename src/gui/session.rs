@@ -409,18 +409,10 @@ impl InvokeUiSession for GpuiHandler {
         self.send(Event::CancelMsgbox(tag.to_owned()));
     }
 
-    fn switch_back(&self, _id: &str) {}
     fn portable_service_running(&self, _running: bool) {}
     fn on_voice_call_started(&self) {}
     fn on_voice_call_closed(&self, _reason: &str) {}
     fn on_voice_call_waiting(&self) {}
-    fn on_voice_call_incoming(&self) {}
-
-    fn get_rgba(&self, _display: usize) -> *const u8 {
-        std::ptr::null()
-    }
-
-    fn next_rgba(&self, _display: usize) {}
     fn set_multiple_windows_session(&self, sessions: Vec<WindowsSession>) {
         self.remote(RemoteEvent::WindowsSessions(
             sessions.into_iter().map(|s| (s.sid, s.name)).collect(),

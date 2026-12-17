@@ -114,7 +114,6 @@ use installer_shell::{
     shortcut_bytes, validate_install_value,
 };
 
-pub const FLUTTER_RUNNER_WIN32_WINDOW_CLASS: &'static str = "FLUTTER_RUNNER_WIN32_WINDOW"; // main window, install window
 pub const EXPLORER_EXE: &'static str = "explorer.exe";
 pub const SET_FOREGROUND_WINDOW: &'static str = "SET_FOREGROUND_WINDOW";
 
@@ -583,7 +582,6 @@ extern "C" {
     ) -> BOOL;
     fn selectInputDesktop() -> BOOL;
     fn inputDesktopSelected() -> BOOL;
-    fn is_windows_server() -> BOOL;
     fn is_windows_10_or_greater() -> BOOL;
     fn handleMask(
         out: *mut u8,
@@ -595,13 +593,8 @@ extern "C" {
     ) -> i32;
     fn drawOutline(out: *mut u8, in_: *const u8, width: i32, height: i32, out_size: i32);
     fn get_di_bits(out: *mut u8, dc: HDC, hbmColor: HBITMAP, width: i32, height: i32) -> i32;
-    fn blank_screen(v: BOOL);
-    fn win32_enable_lowlevel_keyboard(hwnd: HWND) -> i32;
-    fn win32_disable_lowlevel_keyboard(hwnd: HWND);
-    fn win_stop_system_key_propagate(v: BOOL);
     fn is_win_down() -> BOOL;
     fn is_local_system() -> BOOL;
-    fn alloc_console_and_redirect();
     fn is_service_running_w(svc_name: *const u16) -> bool;
 }
 
@@ -1071,16 +1064,6 @@ fn share_rdp() -> BOOL {
 
 pub fn is_share_rdp() -> bool {
     share_rdp() == TRUE
-}
-
-pub fn set_share_rdp(enable: bool) {
-    let (subkey, _, _, _) = get_install_info();
-    let cmd = format!(
-        "reg add {} /f /v share_rdp /t REG_SZ /d \"{}\"",
-        subkey,
-        if enable { "true" } else { "false" }
-    );
-    run_cmds(cmd, false, "share_rdp").ok();
 }
 
 pub fn get_current_process_session_id() -> Option<u32> {
@@ -1754,27 +1737,6 @@ fn get_valid_subkey() -> String {
     return get_subkey(&app_name, false);
 }
 
-// Return install options other than InstallLocation.
-pub fn get_install_options() -> String {
-    let app_name = crate::get_app_name();
-    let subkey = format!(".{}", app_name.to_lowercase());
-    let mut opts = HashMap::new();
-
-    let desktop_shortcuts = get_reg_of_hkcr(&subkey, REG_NAME_INSTALL_DESKTOPSHORTCUTS);
-    if let Some(desktop_shortcuts) = desktop_shortcuts {
-        opts.insert(REG_NAME_INSTALL_DESKTOPSHORTCUTS, desktop_shortcuts);
-    }
-    let start_menu_shortcuts = get_reg_of_hkcr(&subkey, REG_NAME_INSTALL_STARTMENUSHORTCUTS);
-    if let Some(start_menu_shortcuts) = start_menu_shortcuts {
-        opts.insert(REG_NAME_INSTALL_STARTMENUSHORTCUTS, start_menu_shortcuts);
-    }
-    let printer = get_reg_of_hkcr(&subkey, REG_NAME_INSTALL_PRINTER);
-    if let Some(printer) = printer {
-        opts.insert(REG_NAME_INSTALL_PRINTER, printer);
-    }
-    serde_json::to_string(&opts).unwrap_or("{}".to_owned())
-}
-
 pub fn get_silent_install_options(printer_override: Option<bool>) -> &'static str {
     let install_printer = match printer_override {
         Some(override_value) => override_value,
@@ -2316,13 +2278,6 @@ fn to_le(v: &mut [u16]) -> &[u8] {
     unsafe { v.align_to().1 }
 }
 
-pub fn toggle_blank_screen(v: bool) {
-    let v = if v { TRUE } else { FALSE };
-    unsafe {
-        blank_screen(v);
-    }
-}
-
 pub fn block_input(v: bool) -> (bool, String) {
     let v = if v { TRUE } else { FALSE };
     unsafe {
@@ -2554,11 +2509,6 @@ pub fn update_install_option(k: &str, v: &str) -> ResultType<()> {
 }
 
 #[inline]
-pub fn is_win_server() -> bool {
-    unsafe { is_windows_server() > 0 }
-}
-
-#[inline]
 pub fn is_win_10_or_greater() -> bool {
     unsafe { is_windows_10_or_greater() > 0 }
 }
@@ -2716,22 +2666,6 @@ oLink.Save
         .output()?;
     allow_err!(std::fs::remove_file(shortcut));
     Ok(())
-}
-
-pub fn enable_lowlevel_keyboard(hwnd: HWND) {
-    let ret = unsafe { win32_enable_lowlevel_keyboard(hwnd) };
-    if ret != 0 {
-        log::error!("Failure grabbing keyboard");
-        return;
-    }
-}
-
-pub fn disable_lowlevel_keyboard(hwnd: HWND) {
-    unsafe { win32_disable_lowlevel_keyboard(hwnd) };
-}
-
-pub fn stop_system_key_propagate(v: bool) {
-    unsafe { win_stop_system_key_propagate(if v { TRUE } else { FALSE }) };
 }
 
 pub fn get_win_key_state() -> bool {
@@ -2984,16 +2918,6 @@ pub fn run_uac(exe: &str, arg: &str) -> ResultType<bool> {
         );
         return Ok(ret as i32 > 32);
     }
-}
-
-pub fn check_super_user_permission() -> ResultType<bool> {
-    run_uac(
-        std::env::current_exe()?
-            .to_string_lossy()
-            .to_string()
-            .as_str(),
-        "--version",
-    )
 }
 
 pub fn elevate(arg: &str) -> ResultType<bool> {
@@ -3256,10 +3180,6 @@ fn get_current_pid() -> u32 {
     unsafe { GetCurrentProcessId() }
 }
 
-pub fn get_double_click_time() -> u32 {
-    unsafe { GetDoubleClickTime() }
-}
-
 pub fn wide_string(s: &str) -> Vec<u16> {
     use std::os::windows::prelude::OsStrExt;
     std::ffi::OsStr::new(s)
@@ -3351,42 +3271,6 @@ fn set_process_rdp_window_title(process_id: DWORD, name: &str) -> io::Result<()>
         return Err(io::Error::last_os_error());
     }
     Ok(())
-}
-
-/// send message to currently shown window
-pub fn send_message_to_hnwd(
-    class_name: &str,
-    window_name: &str,
-    dw_data: usize,
-    data: &str,
-    show_window: bool,
-) -> bool {
-    unsafe {
-        let class_name_utf16 = wide_string(class_name);
-        let window_name_utf16 = wide_string(window_name);
-        let window = FindWindowW(class_name_utf16.as_ptr(), window_name_utf16.as_ptr());
-        if window.is_null() {
-            log::warn!("no such window {}:{}", class_name, window_name);
-            return false;
-        }
-        let mut data_struct = COPYDATASTRUCT::default();
-        data_struct.dwData = dw_data;
-        let mut data_zero: String = data.chars().chain(Some('\0').into_iter()).collect();
-        println!("send {:?}", data_zero);
-        data_struct.cbData = data_zero.len() as _;
-        data_struct.lpData = data_zero.as_mut_ptr() as _;
-        SendMessageW(
-            window,
-            WM_COPYDATA,
-            0,
-            &data_struct as *const COPYDATASTRUCT as _,
-        );
-        if show_window {
-            ShowWindow(window, SW_NORMAL);
-            SetForegroundWindow(window);
-        }
-    }
-    return true;
 }
 
 pub fn get_logon_user_token(user: &str, pwd: &str) -> ResultType<HANDLE> {
@@ -4489,33 +4373,6 @@ pub fn handle_custom_client_staging_dir_before_update(
     Ok(())
 }
 
-// Used for auto update and manual update in the main window.
-pub fn update_to(file: &str) -> ResultType<()> {
-    if file.ends_with(".exe") {
-        let custom_client_staging_dir = get_custom_client_staging_dir();
-        if crate::is_custom_client() {
-            handle_custom_client_staging_dir_before_update(&custom_client_staging_dir)?;
-        } else {
-            // Clean up any residual staging directory from previous custom client
-            allow_err!(remove_custom_client_staging_dir(&custom_client_staging_dir));
-        }
-        if !run_uac(file, "--update")? {
-            bail!(
-                "Failed to run the update exe with UAC, error: {:?}",
-                std::io::Error::last_os_error()
-            );
-        }
-    } else if file.ends_with(".msi") {
-        if let Err(e) = update_me_msi(file, false) {
-            bail!("Failed to run the update msi: {}", e);
-        }
-    } else {
-        // unreachable!()
-        bail!("Unsupported update file format: {}", file);
-    }
-    Ok(())
-}
-
 // Don't launch tray app when running with `\qn`.
 // 1. Because `/qn` requires administrator permission and the tray app should be launched with user permission.
 //   Or launching the main window from the tray app will cause the main window to be launched with administrator permission.
@@ -4672,12 +4529,6 @@ pub fn message_box(text: &str) {
         .chain(std::iter::once(0))
         .collect::<Vec<u16>>();
     unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), MB_OK) };
-}
-
-pub fn alloc_console() {
-    unsafe {
-        alloc_console_and_redirect();
-    }
 }
 
 fn get_license() -> Option<CustomServer> {

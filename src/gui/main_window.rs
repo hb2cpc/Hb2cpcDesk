@@ -9,7 +9,7 @@ use ui_gpui::gpui_kit::{
         h_flex, v_flex,
         button::{Button, ButtonVariants as _},
         input::{InputEvent, InputState},
-        ActiveTheme as _, Sizable as _, TitleBar,
+        ActiveTheme as _, TitleBar,
     },
     prelude::FluentBuilder as _,
     *,

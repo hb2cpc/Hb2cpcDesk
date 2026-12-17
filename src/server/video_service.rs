@@ -265,9 +265,6 @@ impl VideoSource {
         matches!(self, VideoSource::Monitor)
     }
 
-    pub fn is_camera(&self) -> bool {
-        matches!(self, VideoSource::Camera)
-    }
 }
 
 #[derive(Clone)]

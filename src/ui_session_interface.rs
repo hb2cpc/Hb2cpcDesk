@@ -9,12 +9,10 @@ use crate::{
 use async_trait::async_trait;
 #[cfg(target_os = "windows")]
 use base::config::keys;
-use base::fs;
 use base::message_proto::*;
 use bytes::Bytes;
 use hbb_common::{
-    allow_err,
-    config::{Config, LocalConfig, PeerConfig},
+    config::{LocalConfig, PeerConfig},
     get_version_number, log,
     rendezvous_proto::ConnType,
     tokio::{
@@ -35,13 +33,12 @@ use std::{
     },
     time::SystemTime,
 };
-use uuid::Uuid;
 
 use crate::client::io_loop::Remote;
 use crate::client::{
     check_if_retry, handle_hash, handle_login_error, handle_login_from_ui, handle_test_delay,
-    input_os_password, send_mouse, send_pointer_device_event, FileManager, Key, LoginConfigHandler,
-    QualityStatus, KEY_MAP,
+    input_os_password, send_mouse, FileManager, Key, LoginConfigHandler,
+    QualityStatus,
 };
 use crate::common::GrabState;
 use crate::keyboard;
@@ -238,14 +235,6 @@ impl<T: InvokeUiSession> Session<T> {
         self.lc.read().unwrap().view_style.clone()
     }
 
-    pub fn get_scroll_style(&self) -> String {
-        self.lc.read().unwrap().scroll_style.clone()
-    }
-
-    pub fn get_edge_scroll_edge_thickness(&self) -> i32 {
-        self.lc.read().unwrap().edge_scroll_edge_thickness
-    }
-
     pub fn get_image_quality(&self) -> String {
         self.lc.read().unwrap().image_quality.clone()
     }
@@ -256,10 +245,6 @@ impl<T: InvokeUiSession> Session<T> {
 
     pub fn get_peer_version(&self) -> i64 {
         self.lc.read().unwrap().version.clone()
-    }
-
-    pub fn get_trackpad_speed(&self) -> i32 {
-        self.lc.read().unwrap().trackpad_speed
     }
 
     pub fn fallback_keyboard_mode(&self) -> String {
@@ -312,65 +297,8 @@ impl<T: InvokeUiSession> Session<T> {
         self.lc.write().unwrap().save_keyboard_mode(value);
     }
 
-    pub fn get_reverse_mouse_wheel(&self) -> String {
-        self.lc.read().unwrap().reverse_mouse_wheel.clone()
-    }
-
-    pub fn get_displays_as_individual_windows(&self) -> String {
-        self.lc
-            .read()
-            .unwrap()
-            .displays_as_individual_windows
-            .clone()
-    }
-
-    pub fn get_use_all_my_displays_for_the_remote_session(&self) -> String {
-        self.lc
-            .read()
-            .unwrap()
-            .use_all_my_displays_for_the_remote_session
-            .clone()
-    }
-
-    pub fn save_reverse_mouse_wheel(&self, value: String) {
-        self.lc.write().unwrap().save_reverse_mouse_wheel(value);
-    }
-
-    pub fn save_displays_as_individual_windows(&self, value: String) {
-        self.lc
-            .write()
-            .unwrap()
-            .save_displays_as_individual_windows(value);
-    }
-
-    pub fn save_use_all_my_displays_for_the_remote_session(&self, value: String) {
-        self.lc
-            .write()
-            .unwrap()
-            .save_use_all_my_displays_for_the_remote_session(value);
-    }
-
     pub fn save_view_style(&self, value: String) {
         self.lc.write().unwrap().save_view_style(value);
-    }
-
-    pub fn save_scroll_style(&self, value: String) {
-        self.lc.write().unwrap().save_scroll_style(value);
-    }
-
-    pub fn save_edge_scroll_edge_thickness(&self, value: i32) {
-        self.lc
-            .write()
-            .unwrap()
-            .save_edge_scroll_edge_thickness(value);
-    }
-
-    pub fn save_flutter_option(&self, k: String, v: String) {
-        self.lc.write().unwrap().save_ui_flutter(k, v);
-    }
-
-    pub fn get_flutter_option(&self, k: String) -> String {
-        self.lc.read().unwrap().get_ui_flutter(&k)
     }
 
     pub fn toggle_option(&self, name: String) {
@@ -384,24 +312,8 @@ impl<T: InvokeUiSession> Session<T> {
         }
     }
 
-    pub fn toggle_privacy_mode(&self, impl_key: String, on: bool) {
-        let mut misc = Misc::new();
-        misc.set_toggle_privacy_mode(TogglePrivacyMode {
-            impl_key,
-            on,
-            ..Default::default()
-        });
-        let mut msg_out = Message::new();
-        msg_out.set_misc(misc);
-        self.send(Data::Message(msg_out));
-    }
-
     pub fn get_toggle_option(&self, name: String) -> bool {
         self.lc.read().unwrap().get_toggle_option(&name)
-    }
-
-    pub fn is_privacy_mode_supported(&self) -> bool {
-        self.lc.read().unwrap().is_privacy_mode_supported()
     }
 
     pub fn is_text_clipboard_required(&self) -> bool {
@@ -418,18 +330,6 @@ impl<T: InvokeUiSession> Session<T> {
             && *self.server_file_transfer_enabled.read().unwrap()
             && lc.enable_file_copy_paste.v
             && !lc.view_only.v
-    }
-
-    pub fn toggle_virtual_display(&self, index: i32, on: bool) {
-        let mut misc = Misc::new();
-        misc.set_toggle_virtual_display(ToggleVirtualDisplay {
-            display: index,
-            on,
-            ..Default::default()
-        });
-        let mut msg_out = Message::new();
-        msg_out.set_misc(misc);
-        self.send(Data::Message(msg_out));
     }
 
     pub fn refresh_video(&self, _display: i32) {
@@ -474,10 +374,6 @@ impl<T: InvokeUiSession> Session<T> {
                 self.send(Data::Message(msg));
             }
         }
-    }
-
-    pub fn save_trackpad_speed(&self, trackpad_speed: i32) {
-        self.lc.write().unwrap().save_trackpad_speed(trackpad_speed);
     }
 
     pub fn set_custom_fps(&self, custom_fps: i32) {
@@ -533,42 +429,11 @@ impl<T: InvokeUiSession> Session<T> {
         self.send(Data::Message(msg));
     }
 
-    pub fn use_texture_render_changed(&self) {
-        self.send(Data::ResetDecoder(None));
-        self.update_supported_decodings();
-        self.send(Data::Message(LoginConfigHandler::refresh()));
-    }
-
     pub fn restart_remote_device(&self) {
         let mut lc = self.lc.write().unwrap();
         lc.mark_restarting_remote_device();
         let msg = lc.restart_remote_device();
         self.send(Data::Message(msg));
-    }
-
-    pub fn get_audit_server(&self, typ: String) -> String {
-        if LocalConfig::get_option("access_token").is_empty() {
-            return "".to_owned();
-        }
-        crate::get_audit_server(
-            Config::get_option("api-server"),
-            Config::get_option("custom-rendezvous-server"),
-            typ,
-        )
-    }
-
-    pub fn send_note(&self, note: String) {
-        let url = self.get_audit_server("conn".to_string());
-        let id = self.get_id();
-        let session_id = self.lc.read().unwrap().session_id;
-        *self.last_audit_note.lock().unwrap() = note.clone();
-        std::thread::spawn(move || {
-            send_note(url, id, session_id, note);
-        });
-    }
-
-    pub fn is_xfce(&self) -> bool {
-        crate::platform::is_xfce()
     }
 
     pub fn remove_port_forward(&self, port: i32) {
@@ -750,56 +615,6 @@ impl<T: InvokeUiSession> Session<T> {
         self.send(Data::Message(msg_out));
     }
 
-    // Terminal methods
-    pub fn open_terminal(&self, terminal_id: i32, rows: u32, cols: u32) {
-        let mut action = TerminalAction::new();
-        action.set_open(OpenTerminal {
-            terminal_id,
-            rows,
-            cols,
-            ..Default::default()
-        });
-        let mut msg_out = Message::new();
-        msg_out.set_terminal_action(action);
-        self.send(Data::Message(msg_out));
-    }
-
-    pub fn send_terminal_input(&self, terminal_id: i32, data: String) {
-        let mut action = TerminalAction::new();
-        action.set_data(TerminalData {
-            terminal_id,
-            data: bytes::Bytes::from(data.into_bytes()),
-            ..Default::default()
-        });
-        let mut msg_out = Message::new();
-        msg_out.set_terminal_action(action);
-        self.send(Data::Message(msg_out));
-    }
-
-    pub fn resize_terminal(&self, terminal_id: i32, rows: u32, cols: u32) {
-        let mut action = TerminalAction::new();
-        action.set_resize(ResizeTerminal {
-            terminal_id,
-            rows,
-            cols,
-            ..Default::default()
-        });
-        let mut msg_out = Message::new();
-        msg_out.set_terminal_action(action);
-        self.send(Data::Message(msg_out));
-    }
-
-    pub fn close_terminal(&self, terminal_id: i32) {
-        let mut action = TerminalAction::new();
-        action.set_close(CloseTerminal {
-            terminal_id,
-            ..Default::default()
-        });
-        let mut msg_out = Message::new();
-        msg_out.set_terminal_action(action);
-        self.send(Data::Message(msg_out));
-    }
-
     pub fn capture_displays(&self, add: Vec<i32>, sub: Vec<i32>, set: Vec<i32>) {
         let mut misc = Misc::new();
         misc.set_capture_displays(CaptureDisplays {
@@ -845,58 +660,6 @@ impl<T: InvokeUiSession> Session<T> {
         keyboard::client::change_grab_status(GrabState::Wait, &keyboard_mode, session_id);
     }
 
-    // flutter only TODO new input
-    pub fn input_key(
-        &self,
-        name: &str,
-        down: bool,
-        press: bool,
-        alt: bool,
-        ctrl: bool,
-        shift: bool,
-        command: bool,
-    ) {
-        let chars: Vec<char> = name.chars().collect();
-        if chars.len() == 1 {
-            let key = Key::_Raw(chars[0] as _);
-            self._input_key(key, down, press, alt, ctrl, shift, command);
-        } else {
-            if let Some(key) = KEY_MAP.get(name) {
-                self._input_key(key.clone(), down, press, alt, ctrl, shift, command);
-            }
-        }
-    }
-
-    pub fn input_string(&self, value: &str) {
-        let mut key_event = KeyEvent::new();
-        key_event.set_seq(value.to_owned());
-        let mut msg_out = Message::new();
-        msg_out.set_key_event(key_event);
-        self.send(Data::Message(msg_out));
-    }
-
-    pub fn handle_flutter_raw_key_event(
-        &self,
-        keyboard_mode: &str,
-        name: &str,
-        platform_code: i32,
-        position_code: i32,
-        lock_modes: i32,
-        down_or_up: bool,
-    ) {
-        if name == "flutter_key" {
-            self._handle_key_flutter_simulation(keyboard_mode, platform_code, down_or_up);
-        } else {
-            self._handle_raw_key_non_flutter_simulation(
-                keyboard_mode,
-                platform_code,
-                position_code,
-                lock_modes,
-                down_or_up,
-            );
-        }
-    }
-
     fn _handle_raw_key_non_flutter_simulation(
         &self,
         keyboard_mode: &str,
@@ -933,27 +696,6 @@ impl<T: InvokeUiSession> Session<T> {
             extra_data: 0,
         };
         keyboard::client::process_event_with_session(keyboard_mode, &event, Some(lock_modes), self);
-    }
-
-    pub fn handle_flutter_key_event(
-        &self,
-        keyboard_mode: &str,
-        character: &str,
-        usb_hid: i32,
-        lock_modes: i32,
-        down_or_up: bool,
-    ) {
-        if character == "flutter_key" {
-            self._handle_key_flutter_simulation(keyboard_mode, usb_hid, down_or_up);
-        } else {
-            self._handle_key_non_flutter_simulation(
-                keyboard_mode,
-                character,
-                usb_hid,
-                lock_modes,
-                down_or_up,
-            );
-        }
     }
 
     fn _handle_key_flutter_simulation(
@@ -1073,62 +815,6 @@ impl<T: InvokeUiSession> Session<T> {
         self.send_key_event(&key_event);
     }
 
-    pub fn send_touch_scale(&self, scale: i32, alt: bool, ctrl: bool, shift: bool, command: bool) {
-        let scale_evt = TouchScaleUpdate {
-            scale,
-            ..Default::default()
-        };
-        let mut touch_evt = TouchEvent::new();
-        touch_evt.set_scale_update(scale_evt);
-        let mut evt = PointerDeviceEvent::new();
-        evt.set_touch_event(touch_evt);
-        send_pointer_device_event(evt, alt, ctrl, shift, command, self);
-    }
-
-    pub fn send_touch_pan_event(
-        &self,
-        event: &str,
-        x: i32,
-        y: i32,
-        alt: bool,
-        ctrl: bool,
-        shift: bool,
-        command: bool,
-    ) {
-        let mut touch_evt = TouchEvent::new();
-        match event {
-            "pan_start" => {
-                touch_evt.set_pan_start(TouchPanStart {
-                    x,
-                    y,
-                    ..Default::default()
-                });
-            }
-            "pan_update" => {
-                let (x, y) = self.get_scroll_xy((x, y));
-                touch_evt.set_pan_update(TouchPanUpdate {
-                    x,
-                    y,
-                    ..Default::default()
-                });
-            }
-            "pan_end" => {
-                touch_evt.set_pan_end(TouchPanEnd {
-                    x,
-                    y,
-                    ..Default::default()
-                });
-            }
-            _ => {
-                log::warn!("unknown touch pan event: {}", event);
-                return;
-            }
-        };
-        let mut evt = PointerDeviceEvent::new();
-        evt.set_touch_event(touch_evt);
-        send_pointer_device_event(evt, alt, ctrl, shift, command, self);
-    }
-
     #[inline]
     fn is_scroll_reverse_mode(&self) -> bool {
         self.lc.read().unwrap().reverse_mouse_wheel.eq("Y")
@@ -1246,56 +932,6 @@ impl<T: InvokeUiSession> Session<T> {
         }));
     }
 
-    pub fn get_icon_path(&self, file_type: i32, ext: String) -> String {
-        let mut path = Config::icon_path();
-        if file_type == FileType::DirLink as i32 {
-            let new_path = path.join("dir_link");
-            if !std::fs::metadata(&new_path).is_ok() {
-                #[cfg(windows)]
-                allow_err!(std::os::windows::fs::symlink_file(&path, &new_path));
-                #[cfg(not(windows))]
-                allow_err!(std::os::unix::fs::symlink(&path, &new_path));
-            }
-            path = new_path;
-        } else if file_type == FileType::File as i32 {
-            if !ext.is_empty() {
-                path = path.join(format!("file.{}", ext));
-            } else {
-                path = path.join("file");
-            }
-            if !std::fs::metadata(&path).is_ok() {
-                allow_err!(std::fs::File::create(&path));
-            }
-        } else if file_type == FileType::FileLink as i32 {
-            let new_path = path.join("file_link");
-            if !std::fs::metadata(&new_path).is_ok() {
-                path = path.join("file");
-                if !std::fs::metadata(&path).is_ok() {
-                    allow_err!(std::fs::File::create(&path));
-                }
-                #[cfg(windows)]
-                allow_err!(std::os::windows::fs::symlink_file(&path, &new_path));
-                #[cfg(not(windows))]
-                allow_err!(std::os::unix::fs::symlink(&path, &new_path));
-            }
-            path = new_path;
-        } else if file_type == FileType::DirDrive as i32 {
-            if cfg!(windows) {
-                path = fs::get_path("C:");
-            } else if false {
-                if let Ok(entries) = fs::get_path("/Volumes/").read_dir() {
-                    for entry in entries {
-                        if let Ok(entry) = entry {
-                            path = entry.path();
-                            break;
-                        }
-                    }
-                }
-            }
-        }
-        fs::get_string(&path)
-    }
-
     pub fn login(
         &self,
         os_username: String,
@@ -1404,16 +1040,6 @@ impl<T: InvokeUiSession> Session<T> {
         self.update_transfer_list();
     }
 
-    pub fn elevate_direct(&self) {
-        self.send(Data::ElevateDirect);
-    }
-
-    pub fn elevate_with_logon(&self, username: String, password: String) {
-        self.send(Data::ElevateWithLogon(username, password));
-    }
-
-    pub fn switch_sides(&self) {}
-
     fn set_custom_resolution(&self, display: &SwitchDisplay) {
         if display.width == display.original_resolution.width
             && display.height == display.original_resolution.height
@@ -1485,18 +1111,6 @@ impl<T: InvokeUiSession> Session<T> {
         self.send(Data::Message(msg));
     }
 
-    #[inline]
-    pub fn request_voice_call(&self) {
-        #[cfg(target_os = "linux")]
-        std::thread::spawn(crate::ipc::start_pa);
-        self.send(Data::NewVoiceCall);
-    }
-
-    #[inline]
-    pub fn close_voice_call(&self) {
-        self.send(Data::CloseVoiceCall);
-    }
-
     pub fn send_selected_session_id(&self, sid: String) {
         if let Ok(sid) = sid.parse::<u32>() {
             self.lc.write().unwrap().selected_windows_session_id = Some(sid);
@@ -1534,22 +1148,6 @@ impl<T: InvokeUiSession> Session<T> {
         } else {
             log::error!("selected invalid sid: {}", sid);
         }
-    }
-
-    #[inline]
-    pub fn request_init_msgs(&self, display: usize) {
-        self.send_message_query(display);
-    }
-
-    fn send_message_query(&self, display: usize) {
-        let mut misc = Misc::new();
-        misc.set_message_query(MessageQuery {
-            switch_display: display as _,
-            ..Default::default()
-        });
-        let mut msg = Message::new();
-        msg.set_misc(misc);
-        self.send(Data::Message(msg));
     }
 
     pub fn get_conn_token(&self) -> Option<String> {
@@ -1618,14 +1216,10 @@ pub trait InvokeUiSession: Send + Sync + Clone + 'static + Sized + Default {
     fn on_rgba(&self, display: usize, rgba: &mut scrap::ImageRgb);
     fn msgbox(&self, msgtype: &str, title: &str, text: &str, link: &str, retry: bool);
     fn cancel_msgbox(&self, tag: &str);
-    fn switch_back(&self, id: &str);
     fn portable_service_running(&self, running: bool);
     fn on_voice_call_started(&self);
     fn on_voice_call_closed(&self, reason: &str);
     fn on_voice_call_waiting(&self);
-    fn on_voice_call_incoming(&self);
-    fn get_rgba(&self, display: usize) -> *const u8;
-    fn next_rgba(&self, display: usize);
     fn set_multiple_windows_session(&self, sessions: Vec<WindowsSession>);
     fn set_current_display(&self, disp_idx: i32);
     fn update_record_status(&self, start: bool);
@@ -1954,10 +1548,4 @@ async fn start_one_port_forward<T: InvokeUiSession>(
         handler.on_error(&format!("Failed to listen on {}: {}", port, err));
     }
     log::info!("port forward (:{}) exit", port);
-}
-
-#[tokio::main(flavor = "current_thread")]
-async fn send_note(url: String, id: String, sid: u64, note: String) {
-    let body = serde_json::json!({ "id": id, "session_id": sid, "note": note });
-    allow_err!(crate::post_request(url, body.to_string(), "").await);
 }

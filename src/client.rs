@@ -2981,95 +2981,10 @@ impl LoginConfigHandler {
         self.save_config(config);
     }
 
-    /// Save reverse mouse wheel ("", "Y") to the current config.
-    ///
-    /// # Arguments
-    ///
-    /// * `value` - The reverse mouse wheel ("", "Y").
-    pub fn save_reverse_mouse_wheel(&mut self, value: String) {
-        let mut config = self.load_config();
-        config.reverse_mouse_wheel = value;
-        self.save_config(config);
-    }
-
-    /// Save "displays_as_individual_windows" ("", "Y") to the current config.
-    ///
-    /// # Arguments
-    ///
-    /// * `value` - The "displays_as_individual_windows" value ("", "Y").
-    pub fn save_displays_as_individual_windows(&mut self, value: String) {
-        let mut config = self.load_config();
-        config.displays_as_individual_windows = value;
-        self.save_config(config);
-    }
-
-    /// Save "use_all_my_displays_for_the_remote_session" ("", "Y") to the current config.
-    ///
-    /// # Arguments
-    ///
-    /// * `value` - The "use_all_my_displays_for_the_remote_session" value ("", "Y").
-    pub fn save_use_all_my_displays_for_the_remote_session(&mut self, value: String) {
-        let mut config = self.load_config();
-        config.use_all_my_displays_for_the_remote_session = value;
-        self.save_config(config);
-    }
-
-    /// Save scroll style to the current config.
-    ///
-    /// # Arguments
-    ///
-    /// * `value` - The scroll style to be saved.
-    pub fn save_scroll_style(&mut self, value: String) {
-        let mut config = self.load_config();
-        config.scroll_style = value;
-        self.save_config(config);
-    }
-
-    /// Save edge scroll edge thickness to the current config.
-    ///
-    /// # Arguments
-    ///
-    /// * `value` - The edge thickness to be saved.
-    pub fn save_edge_scroll_edge_thickness(&mut self, value: i32) {
-        let mut config = self.load_config();
-        config.edge_scroll_edge_thickness = value;
-        self.save_config(config);
-    }
-
-    /// Set a ui config of flutter for handler's [`PeerConfig`].
-    ///
-    /// # Arguments
-    ///
-    /// * `k` - key of option
-    /// * `v` - value of option
-    pub fn save_ui_flutter(&mut self, k: String, v: String) {
-        let mut config = self.load_config();
-        if v.is_empty() {
-            config.ui_flutter.remove(&k);
-        } else {
-            config.ui_flutter.insert(k, v);
-        }
-        self.save_config(config);
-    }
-
     pub fn set_direct_failure(&mut self, value: i32) {
         let mut config = self.load_config();
         config.direct_failures = value;
         self.save_config(config);
-    }
-
-    /// Get a ui config of flutter for handler's [`PeerConfig`].
-    /// Return String if the option is found, otherwise return "".
-    ///
-    /// # Arguments
-    ///
-    /// * `k` - key of option
-    pub fn get_ui_flutter(&self, k: &str) -> String {
-        if let Some(v) = self.config.ui_flutter.get(k) {
-            v.clone()
-        } else {
-            "".to_owned()
-        }
     }
 
     /// Toggle an option in the handler.
@@ -3387,27 +3302,10 @@ impl LoginConfigHandler {
         }
     }
 
-    pub fn is_privacy_mode_supported(&self) -> bool {
-        if let Some(features) = &self.features {
-            features.privacy_mode
-        } else {
-            false
-        }
-    }
-
     /// Create a [`Message`] for refreshing video.
     pub fn refresh() -> Message {
         let mut misc = Misc::new();
         misc.set_refresh_video(true);
-        let mut msg_out = Message::new();
-        msg_out.set_misc(misc);
-        msg_out
-    }
-
-    /// Create a [`Message`] for refreshing video.
-    pub fn refresh_display(display: usize) -> Message {
-        let mut misc = Misc::new();
-        misc.set_refresh_video_display(display as _);
         let mut msg_out = Message::new();
         msg_out.set_misc(misc);
         msg_out
@@ -3455,12 +3353,6 @@ impl LoginConfigHandler {
         config.image_quality = value;
         self.save_config(config);
         res
-    }
-
-    pub fn save_trackpad_speed(&mut self, speed: i32) {
-        let mut config = self.load_config();
-        config.trackpad_speed = speed;
-        self.save_config(config);
     }
 
     /// Create a [`Message`] for saving custom fps.
@@ -3519,20 +3411,6 @@ impl LoginConfigHandler {
             }
         }
         self.save_config(config);
-    }
-
-    /// Get user name.
-    /// Return the name of the given peer. If the peer has no name, return the name in the config.
-    ///
-    /// # Arguments
-    ///
-    /// * `pi` - peer info.
-    pub fn get_username(&self, pi: &PeerInfo) -> String {
-        return if pi.username.is_empty() {
-            self.info.username.clone()
-        } else {
-            pi.username.clone()
-        };
     }
 
     /// Handle peer info.
@@ -4177,32 +4055,6 @@ pub fn send_mouse(
     interface.send(Data::Message(msg_out));
 }
 
-#[inline]
-pub fn send_pointer_device_event(
-    mut evt: PointerDeviceEvent,
-    alt: bool,
-    ctrl: bool,
-    shift: bool,
-    command: bool,
-    interface: &impl Interface,
-) {
-    let mut msg_out = Message::new();
-    if alt {
-        evt.modifiers.push(ControlKey::Alt.into());
-    }
-    if shift {
-        evt.modifiers.push(ControlKey::Shift.into());
-    }
-    if ctrl {
-        evt.modifiers.push(ControlKey::Control.into());
-    }
-    if command {
-        evt.modifiers.push(ControlKey::Meta.into());
-    }
-    msg_out.set_pointer_device_event(evt);
-    interface.send(Data::Message(msg_out));
-}
-
 /// Activate OS by sending mouse movement.
 ///
 /// # Arguments
@@ -4549,26 +4401,6 @@ pub async fn handle_login_from_ui(
     hash_password = hasher2.finalize()[..].to_vec();
 
     send_login(lc.clone(), os_username, os_password, hash_password, peer).await;
-}
-
-async fn send_switch_login_request(
-    lc: Arc<RwLock<LoginConfigHandler>>,
-    peer: &mut Stream,
-    uuid: Uuid,
-) {
-    let mut msg_out = Message::new();
-    msg_out.set_switch_sides_response(SwitchSidesResponse {
-        uuid: Bytes::from(uuid.as_bytes().to_vec()),
-        lr: hbb_common::protobuf::MessageField::some(
-            lc.read()
-                .unwrap()
-                .create_login_msg("".to_owned(), "".to_owned(), vec![])
-                .login_request()
-                .to_owned(),
-        ),
-        ..Default::default()
-    });
-    allow_err!(peer.send(&msg_out).await);
 }
 
 /// Interface for client to send data and commands.

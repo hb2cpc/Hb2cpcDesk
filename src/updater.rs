@@ -35,10 +35,6 @@ pub const MIN_INTERVAL: Duration = Duration::from_secs(60 * 10);
 /// Retry interval when an update check fails or a session is active (30 minutes).
 pub const RETRY_INTERVAL: Duration = Duration::from_secs(60 * 30);
 
-pub fn update_controlling_session_count(count: usize) {
-    CONTROLLING_SESSION_COUNT.store(count, Ordering::SeqCst);
-}
-
 #[allow(dead_code)]
 pub fn start_auto_update() {
     let _sender = TX_MSG.lock().unwrap();

@@ -30,17 +30,6 @@ pub fn installing_service() -> bool {
     INSTALLING_SERVICE.lock().unwrap().clone()
 }
 
-pub fn is_xfce() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        return std::env::var_os("XDG_CURRENT_DESKTOP") == Some(std::ffi::OsString::from("XFCE"));
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        return false;
-    }
-}
-
 pub fn breakdown_callback() {
     #[cfg(target_os = "linux")]
     crate::input_service::clear_remapped_keycode();

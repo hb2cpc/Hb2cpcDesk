@@ -286,17 +286,6 @@ pub fn turn_off_privacy(conn_id: i32, state: Option<PrivacyModeState>) -> Option
     )
 }
 
-#[inline]
-pub fn check_on_conn_id(conn_id: i32) -> Option<ResultType<bool>> {
-    Some(
-        PRIVACY_MODE
-            .lock()
-            .unwrap()
-            .as_ref()?
-            .check_on_conn_id(conn_id),
-    )
-}
-
 #[cfg(windows)]
 #[tokio::main(flavor = "current_thread")]
 async fn set_privacy_mode_state(

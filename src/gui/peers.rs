@@ -13,7 +13,7 @@ use ui_gpui::gpui_kit::{
         button::{Button, ButtonVariants as _},
         input::{Input, InputEvent, InputState},
         menu::{PopupMenu, PopupMenuItem},
-        Icon, Sizable as _,
+        Icon,
     },
     prelude::FluentBuilder as _,
     *,

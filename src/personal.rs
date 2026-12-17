@@ -1,5 +1,5 @@
 use base::config::keys;
-use hbb_common::{bail, config, rendezvous_proto::ConnType, ResultType};
+use hbb_common::config;
 
 pub const APP_TITLE: &str = "Hb2cpcDesk";
 const SERVER: &str = "hb2cpc.top";
@@ -39,16 +39,6 @@ const DISABLED_PERMISSIONS: &[&str] = &[
 
 pub fn permission_disabled(key: &str) -> bool {
     DISABLED_PERMISSIONS.contains(&key)
-}
-
-pub fn check_session_type(conn_type: ConnType) -> ResultType<()> {
-    if !matches!(
-        conn_type,
-        ConnType::DEFAULT_CONN | ConnType::FILE_TRANSFER | ConnType::RDP
-    ) {
-        bail!("Connection not allowed");
-    }
-    Ok(())
 }
 
 /// TCP tunneling stays off; a forward to this machine's own RDP listener is
@@ -233,12 +223,10 @@ mod tests {
             assert_eq!(Config::get_option(keys::OPTION_ENABLE_HWCODEC), "Y");
             assert!(crate::ui_interface::is_option_fixed(keys::OPTION_ENABLE_HWCODEC));
         }
-        let languages: Vec<(String, String)> =
-            serde_json::from_str(&crate::ui_interface::get_langs()).unwrap();
         assert_eq!(
-            languages
+            crate::lang::LANGS
                 .iter()
-                .map(|entry| entry.0.as_str())
+                .map(|entry| entry.0)
                 .collect::<Vec<_>>(),
             ["zh-cn"]
         );
@@ -340,23 +328,6 @@ mod tests {
         );
         assert!(config::preset_permanent_password_storage_is_usable_for_auth(&storage, &salt));
         assert!(Config::has_permanent_password());
-    }
-
-    #[test]
-    fn personal_client_accepts_desktop_files_and_rdp_but_rejects_extra_sessions() {
-        assert!(check_session_type(ConnType::DEFAULT_CONN).is_ok());
-        assert!(check_session_type(ConnType::FILE_TRANSFER).is_ok());
-        assert!(check_session_type(ConnType::RDP).is_ok());
-        for conn_type in [
-            ConnType::VIEW_CAMERA,
-            ConnType::TERMINAL,
-            ConnType::PORT_FORWARD,
-        ] {
-            assert_eq!(
-                check_session_type(conn_type).unwrap_err().to_string(),
-                "Connection not allowed"
-            );
-        }
     }
 
     #[cfg(windows)]
