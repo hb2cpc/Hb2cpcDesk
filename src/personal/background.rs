@@ -1,5 +1,7 @@
 use hbb_common::{bail, config::Config, ResultType};
-use image::{io::Reader, DynamicImage, ImageFormat, ImageOutputFormat, Rgb, RgbImage};
+use image::{
+    codecs::jpeg::JpegEncoder, DynamicImage, ImageFormat, ImageReader, Limits, Rgb, RgbImage,
+};
 use std::{
     fs::{self, File},
     io::{self, Cursor, Read, Write},
@@ -91,14 +93,14 @@ fn flatten(image: DynamicImage) -> RgbImage {
 
 fn prepare_image(bytes: &[u8]) -> ResultType<Vec<u8>> {
     let orientation = jpeg_orientation(bytes);
-    let mut reader = Reader::new(Cursor::new(bytes)).with_guessed_format()?;
+    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     if !matches!(
         reader.format(),
         Some(ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP)
     ) {
         bail!("请选择 JPG、PNG 或 WebP 图片");
     }
-    let mut limits = image::io::Limits::default();
+    let mut limits = Limits::default();
     limits.max_image_width = Some(12000);
     limits.max_image_height = Some(12000);
     limits.max_alloc = Some(256 * 1024 * 1024);
@@ -128,7 +130,7 @@ fn prepare_image(bytes: &[u8]) -> ResultType<Vec<u8>> {
         _ => image,
     };
     let mut buffer = Cursor::new(Vec::new());
-    flatten(image).write_to(&mut buffer, ImageOutputFormat::Jpeg(88))?;
+    flatten(image).write_with_encoder(JpegEncoder::new_with_quality(&mut buffer, 88))?;
     Ok(buffer.into_inner())
 }
 
@@ -181,13 +183,13 @@ pub fn change(source: &str) -> ResultType<String> {
 #[cfg(test)]
 mod tests {
     use super::prepare_image;
-    use image::{ImageFormat, ImageOutputFormat, RgbImage, RgbaImage};
+    use image::{codecs::jpeg::JpegEncoder, ImageFormat, RgbImage, RgbaImage};
     use std::io::Cursor;
 
     #[test]
     fn turns_a_phone_photo_upright() -> hbb_common::ResultType<()> {
         let mut encoded = Cursor::new(Vec::new());
-        RgbImage::new(40, 20).write_to(&mut encoded, ImageOutputFormat::Jpeg(90))?;
+        RgbImage::new(40, 20).write_with_encoder(JpegEncoder::new_with_quality(&mut encoded, 90))?;
         let jpeg = encoded.into_inner();
         let exif: &[u8] = &[
             0xFF, 0xE1, 0x00, 0x22, b'E', b'x', b'i', b'f', 0, 0, b'M', b'M', 0, 0x2A, 0, 0, 0,

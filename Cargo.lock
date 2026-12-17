@@ -4040,16 +4040,6 @@ dependencies = [
 
 [[package]]
 name = "gif"
-version = "0.13.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3fb2d69b19215e18bb912fa30f7ce15846e301408695e44e0ef719f1da9e19f2"
-dependencies = [
- "color_quant",
- "weezl",
-]
-
-[[package]]
-name = "gif"
 version = "0.14.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee8cfcc411d9adbbaba82fb72661cc1bcca13e8bba98b364e62b2dba8f960159"
@@ -6066,13 +6056,8 @@ dependencies = [
  "bytemuck",
  "byteorder",
  "color_quant",
- "exr",
- "gif 0.13.1",
- "jpeg-decoder",
  "num-traits 0.2.19",
  "png 0.17.13",
- "qoi",
- "tiff 0.9.1",
 ]
 
 [[package]]
@@ -6085,7 +6070,7 @@ dependencies = [
  "byteorder-lite",
  "color_quant",
  "exr",
- "gif 0.14.2",
+ "gif",
  "image-webp",
  "moxcms",
  "num-traits 0.2.19",
@@ -6093,7 +6078,7 @@ dependencies = [
  "qoi",
  "ravif",
  "rayon",
- "tiff 0.10.3",
+ "tiff",
  "zune-core 0.5.4",
  "zune-jpeg 0.5.15",
 ]
@@ -6500,15 +6485,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2b099aaa34a9751c5bf0878add70444e1ed2dd73f347be99003d4577277de6e"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "jpeg-decoder"
-version = "0.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f5d4a7da358eff58addd2877a45865158f0d78c911d43a5784ceb7bbf52833b0"
-dependencies = [
- "rayon",
 ]
 
 [[package]]
@@ -10186,7 +10162,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1572844b6727a1bf842190e9947641a68ac44bed83f50afb4bd1407a2564bee8"
 dependencies = [
  "bytemuck",
- "gif 0.14.2",
+ "gif",
  "image-webp",
  "log",
  "pico-args",
@@ -10473,7 +10449,7 @@ dependencies = [
  "hbb_common",
  "hex",
  "hound",
- "image 0.24.9",
+ "image 0.25.9",
  "impersonate_system",
  "kcp-sys",
  "keepawake",
@@ -10482,7 +10458,6 @@ dependencies = [
  "libpulse-simple-binding",
  "libsamplerate-sys",
  "libxdo-sys",
- "mac_address",
  "magnum-opus",
  "nix 0.29.0",
  "num_cpus",
@@ -10505,7 +10480,6 @@ dependencies = [
  "serde 1.0.228",
  "serde_derive",
  "serde_json 1.0.157",
- "serde_repr",
  "sha2 0.10.8",
  "shared_memory",
  "shutdown_hooks",
@@ -12171,17 +12145,6 @@ dependencies = [
  "proc-macro2 1.0.107",
  "quote 1.0.47",
  "syn 2.0.98",
-]
-
-[[package]]
-name = "tiff"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ba1310fcea54c6a9a4fd1aad794ecc02c31682f6bfbecdf460bf19533eed1e3e"
-dependencies = [
- "flate2",
- "jpeg-decoder",
- "weezl",
 ]
 
 [[package]]
