@@ -45,8 +45,6 @@ g ls-files -z -m -o --exclude-standard -- . ':!.workbuddy' ':!libs/portable/app_
     done
 git -C "$SRC" -c core.autocrlf=input add -A
 git -C "$SRC" checkout-index -f -a
-# Ignored by the `*png` rule, but the personal build embeds it.
-cp "$REPO/res/personal/icon.png" "$SRC/res/personal/icon.png"
 
 cd "$SRC"
 cargo build --locked --release --features "$FEATURES" --bin rustdesk

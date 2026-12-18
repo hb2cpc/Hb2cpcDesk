@@ -12,6 +12,7 @@ src/version.rs
 cert.pfx
 *.bak
 *png
+!/res/personal/icon.png
 *svg
 *jpg
 **pdb

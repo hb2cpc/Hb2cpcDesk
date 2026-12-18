@@ -33,11 +33,13 @@ fn build_manifest() {
         res.set("FileDescription", "Hb2cpcDesk")
             .set("ProductName", "Hb2cpcDesk")
             .set("OriginalFilename", "Hb2cpcDesk.exe");
-        res.set_icon(if cfg!(feature = "personal-lite") {
+        let icon = if cfg!(feature = "personal-lite") {
             "res/personal/icon.ico"
         } else {
             "res/icon.ico"
-        })
+        };
+        println!("cargo:rerun-if-changed={icon}");
+        res.set_icon(icon)
             .set_language(winapi::um::winnt::MAKELANGID(
                 winapi::um::winnt::LANG_ENGLISH,
                 winapi::um::winnt::SUBLANG_ENGLISH_US,
