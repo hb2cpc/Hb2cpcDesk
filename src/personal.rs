@@ -122,10 +122,7 @@ pub fn init() {
             SERVER.to_owned(),
         ),
         (keys::OPTION_API_SERVER.to_owned(), String::new()),
-        (
-            keys::OPTION_KEY.to_owned(),
-            "63SgOQQn5ONgKICrCtA7XX8Q69yWm7M+QZYM6JQAsWE=".to_owned(),
-        ),
+        (keys::OPTION_KEY.to_owned(), String::new()),
         (keys::OPTION_APPROVE_MODE.to_owned(), "both".to_owned()),
         (
             keys::OPTION_VERIFICATION_METHOD.to_owned(),
@@ -245,10 +242,7 @@ mod tests {
             (keys::OPTION_CUSTOM_RENDEZVOUS_SERVER, "hb2cpc.top"),
             (keys::OPTION_RELAY_SERVER, "hb2cpc.top"),
             (keys::OPTION_API_SERVER, ""),
-            (
-                keys::OPTION_KEY,
-                "63SgOQQn5ONgKICrCtA7XX8Q69yWm7M+QZYM6JQAsWE=",
-            ),
+            (keys::OPTION_KEY, ""),
         ] {
             let expected = saved.get(key).map(String::as_str).unwrap_or(default);
             assert_eq!(options.get(key).map(String::as_str), Some(expected));

@@ -257,12 +257,15 @@ impl MainWindow {
         if show_server {
             network.push(
                 self.setting_row(
-                    translate("ID/Relay Server"),
+                    translate("ID Server"),
                     None,
                     Button::new("server")
                         .outline()
                         .label("修改")
-                        .on_click(|_, window, cx| super::dialogs::server_config(window, cx)),
+                        .on_click(cx.listener(|_, _, window, cx| {
+                            let main = cx.weak_entity();
+                            super::dialogs::server_config(window, cx, main);
+                        })),
                 )
                 .into_any_element(),
             );

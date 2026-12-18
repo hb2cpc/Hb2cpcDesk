@@ -206,11 +206,10 @@ pub fn test_if_valid_server(host: String, test_with_proxy: bool) -> String {
 }
 
 #[inline]
-pub fn set_options(m: HashMap<String, String>) {
-    {
-        *OPTIONS.lock().unwrap() = m.clone();
-        ipc::set_options(m).ok();
-    }
+pub fn set_options(m: HashMap<String, String>) -> hbb_common::ResultType<()> {
+    ipc::set_options(m)?;
+    refresh_options();
+    Ok(())
 }
 
 #[inline]
@@ -265,6 +264,12 @@ pub fn check_mouse_time() {
 #[inline]
 pub fn get_connect_status() -> UiStatus {
     UI_STATUS.lock().unwrap().clone()
+}
+
+#[cfg(feature = "personal-lite")]
+pub(crate) fn request_connect_status() {
+    UI_STATUS.lock().unwrap().status_num = 0;
+    allow_err!(SENDER.lock().unwrap().send(ipc::Data::OnlineStatus(None)));
 }
 
 #[inline]

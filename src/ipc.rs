@@ -830,6 +830,8 @@ async fn handle(data: Data, stream: &mut Connection) {
         }
         Data::OnlineStatus(_) => {
             let x = config::get_online_state();
+            #[cfg(feature = "personal-lite")]
+            let x = if RendezvousMediator::is_restarting() { 0 } else { x };
             let confirmed = Config::get_key_confirmed();
             allow_err!(stream.send(&Data::OnlineStatus(Some((x, confirmed)))).await);
         }
@@ -986,6 +988,10 @@ async fn handle(data: Data, stream: &mut Connection) {
                     crate::privacy_mode::switch(v);
                 }
                 Config::set_options(value);
+                #[cfg(feature = "personal-lite")]
+                if _chk.rendezvous_servers != Config::get_rendezvous_servers() {
+                    drop(_chk);
+                }
                 allow_err!(stream.send(&Data::Options(None)).await);
             }
         },

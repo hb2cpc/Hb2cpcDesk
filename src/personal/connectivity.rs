@@ -21,6 +21,10 @@ pub fn attach() {
     RUNTIME.get_or_init(Handle::current);
 }
 
+pub(crate) fn relay_for_id(id_server: &str) -> String {
+    crate::increase_port(id_server, 1)
+}
+
 pub fn test_servers(start: bool) -> String {
     let mut pending = RESULT.lock().unwrap();
     if start {
@@ -28,7 +32,7 @@ pub fn test_servers(start: bool) -> String {
             return json!({"error": "网络服务正在启动，请稍后重试"}).to_string();
         };
         let id = get_option(keys::OPTION_CUSTOM_RENDEZVOUS_SERVER);
-        let relay = get_option(keys::OPTION_RELAY_SERVER);
+        let relay = relay_for_id(&id);
         let (tx, rx) = oneshot::channel();
         *pending = Some(rx);
         runtime.spawn(async move {
@@ -128,6 +132,13 @@ async fn probe(host: String, id: bool) -> serde_json::Value {
 mod tests {
     use super::*;
     use hbb_common::{rendezvous_proto::TestNatResponse, Stream};
+
+    #[test]
+    fn relay_tracks_the_id_server_with_its_own_port() {
+        assert_eq!(check_port(relay_for_id("desk.example"), RELAY_PORT), "desk.example:21117");
+        assert_eq!(relay_for_id("next.example:32116"), "next.example:32117");
+        assert_eq!(relay_for_id("[2001:db8::1]:32116"), "[2001:db8::1]:32117");
+    }
 
     #[tokio::test]
     async fn id_test_requires_a_rendezvous_response_but_relay_only_tests_tcp() {

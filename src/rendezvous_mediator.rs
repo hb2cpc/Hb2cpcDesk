@@ -208,6 +208,8 @@ impl IceRoute {
 
 static SHOULD_EXIT: AtomicBool = AtomicBool::new(false);
 static MANUAL_RESTARTED: AtomicBool = AtomicBool::new(false);
+#[cfg(feature = "personal-lite")]
+static RESTART_NOTIFY: tokio::sync::Notify = tokio::sync::Notify::const_new();
 static SENT_REGISTER_PK: AtomicBool = AtomicBool::new(false);
 pub(crate) static NEEDS_DEPLOY: AtomicBool = AtomicBool::new(false);
 // register_pk retry interval (ms) when device is awaiting deployment
@@ -246,7 +248,14 @@ impl RendezvousMediator {
     pub fn restart() {
         SHOULD_EXIT.store(true, Ordering::SeqCst);
         MANUAL_RESTARTED.store(true, Ordering::SeqCst);
+        #[cfg(feature = "personal-lite")]
+        RESTART_NOTIFY.notify_waiters();
         log::info!("server restart");
+    }
+
+    #[cfg(feature = "personal-lite")]
+    pub(crate) fn is_restarting() -> bool {
+        MANUAL_RESTARTED.load(Ordering::SeqCst)
     }
 
     pub async fn start_all() {
@@ -314,9 +323,17 @@ impl RendezvousMediator {
             }
             Config::reset_online();
             let timeout = *timeout.read().unwrap();
+            #[cfg(feature = "personal-lite")]
+            let restarted = RESTART_NOTIFY.notified();
             if !MANUAL_RESTARTED.load(Ordering::SeqCst) {
                 let elapsed = conn_start_time.elapsed().as_millis() as u64;
                 if elapsed < timeout {
+                    #[cfg(feature = "personal-lite")]
+                    select! {
+                        _ = sleep(((timeout - elapsed) / 1000) as _) => {},
+                        _ = restarted => {},
+                    }
+                    #[cfg(not(feature = "personal-lite"))]
                     sleep(((timeout - elapsed) / 1000) as _).await;
                 }
             } else {
@@ -1300,6 +1317,11 @@ impl RendezvousMediator {
     }
 
     fn get_relay_server(&self, provided_by_rendezvous_server: String) -> String {
+        #[cfg(feature = "personal-lite")]
+        let mut relay_server = crate::personal::connectivity::relay_for_id(
+            &Config::get_option(OPTION_CUSTOM_RENDEZVOUS_SERVER),
+        );
+        #[cfg(not(feature = "personal-lite"))]
         let mut relay_server = Config::get_option("relay-server");
         if relay_server.is_empty() {
             relay_server = provided_by_rendezvous_server;

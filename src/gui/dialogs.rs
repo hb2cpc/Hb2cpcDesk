@@ -2,6 +2,7 @@
 
 use std::{cell::RefCell, collections::HashMap, rc::Rc, sync::Arc, time::Duration};
 
+use ::base::config::keys;
 use ui_gpui::gpui_kit::{
     component::{
         h_flex, v_flex,
@@ -160,29 +161,23 @@ pub(crate) fn server_test(window: &mut Window, cx: &mut App) {
 }
 
 /// `open_custom_server_dialog` in src/ui/index.tis, with the official client's copy / paste-import.
-pub(crate) fn server_config(window: &mut Window, cx: &mut App) {
-    let options: HashMap<String, String> = serde_json::from_str(&ui::get_options()).unwrap_or_default();
-    let old = |k: &str| options.get(k).cloned().unwrap_or_default();
-    let (old_id, old_relay, old_api, old_key) =
-        (old("custom-rendezvous-server"), old("relay-server"), old("api-server"), old("key"));
+pub(crate) fn server_config(window: &mut Window, cx: &mut App, main: WeakEntity<MainWindow>) {
+    let old_id = ui::get_option(keys::OPTION_CUSTOM_RENDEZVOUS_SERVER);
+    let old_key = ui::get_option(keys::OPTION_KEY);
     let input = |value: &str, placeholder: &'static str, window: &mut Window, cx: &mut App| {
         let value = value.to_owned();
         cx.new(|cx| InputState::new(window, cx).placeholder(placeholder).default_value(value))
     };
     let id = input(&old_id, "域名或 IP，例如 example.com", window, cx);
-    let relay = input(&old_relay, "留空则与 ID 服务器相同", window, cx);
-    let api = input(&old_api, "http:// 或 https:// 开头，可留空", window, cx);
     let key = input(&old_key, "服务器公钥", window, cx);
     let error: Rc<RefCell<String>> = Default::default();
     let status: Rc<RefCell<String>> = Default::default();
 
     let read = {
-        let (id, relay, api, key) = (id.clone(), relay.clone(), api.clone(), key.clone());
+        let (id, key) = (id.clone(), key.clone());
         move |cx: &App| {
             (
                 id.read(cx).value().trim().to_owned(),
-                relay.read(cx).value().trim().to_owned(),
-                api.read(cx).value().trim().to_lowercase(),
                 key.read(cx).value().trim().to_owned(),
             )
         }
@@ -190,8 +185,9 @@ pub(crate) fn server_config(window: &mut Window, cx: &mut App) {
     let on_ok: OnOk = {
         let (read, error) = (read.clone(), error.clone());
         Rc::new(move |window, cx| {
-            let (id, relay, api, key) = read(cx);
-            if id == old_id && relay == old_relay && key == old_key && api == old_api {
+            let (id, key) = read(cx);
+            let id_changed = id != old_id;
+            if !id_changed && key == old_key {
                 return true;
             }
             let fail = |text: String, window: &mut Window| {
@@ -199,24 +195,35 @@ pub(crate) fn server_config(window: &mut Window, cx: &mut App) {
                 window.refresh();
                 false
             };
-            for (label, host) in [("ID Server", &id), ("Relay Server", &relay)] {
-                if !host.is_empty() {
-                    let err = ui::test_if_valid_server(host.clone(), true);
-                    if !err.is_empty() {
-                        return fail(format!("{}: {err}", translate(label)), window);
-                    }
+            if !id.is_empty() {
+                let err = ui::test_if_valid_server(id.clone(), true);
+                if !err.is_empty() {
+                    return fail(format!("{}: {err}", translate("ID Server")), window);
                 }
             }
-            if !api.is_empty() && !api.starts_with("https://") && !api.starts_with("http://") {
-                return fail(format!("{}: {}", translate("API Server"), translate("invalid_http")), window);
+            let mut options: HashMap<String, String> = serde_json::from_str(&ui::get_options()).unwrap_or_default();
+            let relay = crate::personal::connectivity::relay_for_id(&id);
+            for (name, value) in [
+                (keys::OPTION_CUSTOM_RENDEZVOUS_SERVER, id),
+                (keys::OPTION_RELAY_SERVER, relay),
+                (keys::OPTION_KEY, key),
+            ] {
+                if value.is_empty() {
+                    options.remove(name);
+                } else {
+                    options.insert(name.to_owned(), value);
+                }
             }
-            let mut options = options.clone();
-            options.insert("custom-rendezvous-server".to_owned(), id);
-            options.insert("relay-server".to_owned(), relay);
-            options.insert("api-server".to_owned(), api);
-            options.insert("key".to_owned(), key);
-            options.retain(|_, v| !v.is_empty());
-            ui::set_options(options);
+            if let Err(err) = ui::set_options(options) {
+                return fail(format!("{}: {err}", translate("Failed")), window);
+            }
+            if id_changed {
+                ui::request_connect_status();
+                main.update(cx, |main, cx| {
+                    main.status.num = 0;
+                    cx.notify();
+                }).ok();
+            }
             true
         })
     };
@@ -240,21 +247,22 @@ pub(crate) fn server_config(window: &mut Window, cx: &mut App) {
         let copy = {
             let (read, flash) = (read.clone(), flash.clone());
             move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
-                let (id, relay, api, key) = read(cx);
-                let text = crate::ui::encode_server_config(&id, &relay, &api, &key);
+                let (id, key) = read(cx);
+                let relay = crate::personal::connectivity::relay_for_id(&id);
+                let text = crate::ui::encode_server_config(&id, &relay, "", &key);
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 flash("已复制", window, cx);
             }
         };
         let paste = {
-            let (id, relay, api, key, flash) = (id.clone(), relay.clone(), api.clone(), key.clone(), flash.clone());
+            let (id, key, flash) = (id.clone(), key.clone(), flash.clone());
             move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                 let text = cx.read_from_clipboard().and_then(|i| i.text()).unwrap_or_default();
-                let Some([host, r, a, k]) = crate::ui::decode_server_config(&text) else {
+                let Some([host, _, _, k]) = crate::ui::decode_server_config(&text) else {
                     flash("剪贴板无有效配置", window, cx);
                     return;
                 };
-                for (input, value) in [(&id, host), (&relay, r), (&api, a), (&key, k)] {
+                for (input, value) in [(&id, host), (&key, k)] {
                     input.update(cx, |s, cx| s.set_value(value, window, cx));
                 }
                 flash("已导入，点确认保存", window, cx);
@@ -269,20 +277,14 @@ pub(crate) fn server_config(window: &mut Window, cx: &mut App) {
         };
         let on_ok = on_ok.clone();
         dialog
-            .title(translate("ID/Relay Server"))
+            .title(translate("ID Server"))
             .w(px(540.))
             .child(
                 v_flex()
                     .gap_4()
                     .pt_1()
                     .pb_2()
-                    .child(
-                        h_flex()
-                            .gap_3()
-                            .child(stacked(translate("ID Server"), &id).flex_1())
-                            .child(stacked(translate("Relay Server"), &relay).flex_1()),
-                    )
-                    .child(stacked(translate("API Server"), &api))
+                    .child(stacked(translate("ID Server"), &id))
                     .child(stacked(translate("Key"), &key))
                     .when(!error.borrow().is_empty(), |this| this.child(error_line(&error, cx))),
             )
