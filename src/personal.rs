@@ -23,8 +23,8 @@ pub mod connectivity;
 pub mod update;
 
 // Salted SHA-256 in the hbb_common permanent-password storage format.
-const PRESET_PASSWORD_SALT: &str = "83a84be3b13dc48a";
-const PRESET_PASSWORD_STORAGE: &str = "00pMLp2mgMpT1jYv1b0PLj66+D483zCL1er+tiTQegYMY=";
+const PRESET_PASSWORD_SALT: &str = "e16d0b3b119c675a";
+const PRESET_PASSWORD_STORAGE: &str = "00GXO+sNCd+DTy44Izw7SXekGANJYV6fQlgZO0ntnhhHE=";
 
 const DISABLED_PERMISSIONS: &[&str] = &[
     keys::OPTION_ENABLE_REMOTE_PRINTER,
@@ -318,7 +318,7 @@ mod tests {
         let (storage, salt) = Config::get_preset_password_storage_and_salt();
         assert_eq!(
             config::decode_preset_password_h1_from_storage(&storage),
-            Some(config::compute_permanent_password_h1("@Publish123", &salt))
+            Some(config::compute_permanent_password_h1("@Public123", &salt))
         );
         assert!(config::preset_permanent_password_storage_is_usable_for_auth(&storage, &salt));
         assert!(Config::has_permanent_password());
