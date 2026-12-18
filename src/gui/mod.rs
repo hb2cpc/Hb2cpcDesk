@@ -53,12 +53,18 @@ pub fn run_main_window() {
 }
 
 fn window_options(cx: &mut App) -> WindowOptions {
-    let size = size(px(880.), px(560.));
+    let size = size(px(756.), px(454.));
     let saved: Vec<f32> = LocalConfig::get_option(WINDOW_OPTION)
         .split(',')
         .filter_map(|v| v.parse().ok())
         .collect();
+    // Closing saves the size even if it was never changed, so the former 880x560 default would
+    // otherwise stick on computers that already ran the app.
+    let old_default = |w: f32, h: f32| (w - 880.).abs() < 1. && (h - 560.).abs() < 1.;
     let bounds = match saved[..] {
+        [_, _, w, h, maximized] if maximized == 0. && old_default(w, h) => {
+            WindowBounds::centered(None, size, cx)
+        }
         [x, y, w, h, maximized] if w >= 640. && h >= 420. => {
             let bounds = Bounds::new(point(px(x), px(y)), gpui::size(px(w), px(h)));
             if maximized > 0. {

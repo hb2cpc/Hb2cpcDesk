@@ -2730,6 +2730,7 @@ pub fn attach_personal_lite_window(window: HWND) {
             } else {
                 SW_MINIMIZE
             };
+            hide_personal_lite_popups(window as isize);
             ShowWindow(window, visibility);
             return 0;
         }
@@ -2753,6 +2754,40 @@ pub fn attach_personal_lite_window(window: HWND) {
         PERSONAL_LITE_WINDOW.store(window as usize, Ordering::Release);
     }
     unsafe { SetPropW(window, wide_string(PERSONAL_LITE_MAIN_PROP).as_ptr(), 1 as _) };
+}
+
+// Menus GPUI Fast draws beyond the window are windows it owns. SW_HIDE leaves owned windows on
+// screen, and the hidden window presents no further frame to take them down, so a menu that was
+// fading out stays frozen half drawn.
+#[cfg(feature = "personal-lite")]
+fn hide_personal_lite_popups(main: isize) {
+    use windows::{core::BOOL, Win32::{
+        Foundation::{HWND, LPARAM},
+        System::Threading::GetCurrentThreadId,
+        UI::WindowsAndMessaging::{
+            EnumThreadWindows, GetWindow, IsWindowVisible, ShowWindow, GW_OWNER, SW_HIDE,
+        },
+    }};
+
+    unsafe extern "system" fn hide(hwnd: HWND, main: LPARAM) -> BOOL {
+        unsafe {
+            if IsWindowVisible(hwnd).as_bool() {
+                let mut owner = GetWindow(hwnd, GW_OWNER);
+                while let Ok(next) = owner {
+                    if next.0 as isize == main.0 {
+                        let _ = ShowWindow(hwnd, SW_HIDE);
+                        break;
+                    }
+                    owner = GetWindow(next, GW_OWNER);
+                }
+            }
+        }
+        BOOL::from(true)
+    }
+
+    unsafe {
+        let _ = EnumThreadWindows(GetCurrentThreadId(), Some(hide), LPARAM(main));
+    }
 }
 
 // Windows zooms a window in the first time it is shown -- from the tray, after a login autostart
