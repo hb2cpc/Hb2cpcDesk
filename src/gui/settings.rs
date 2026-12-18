@@ -189,6 +189,7 @@ impl MainWindow {
                     .bg(s.card)
                     .border_1()
                     .border_color(s.edge.unwrap_or(p.border))
+                    .when(s.edge.is_none(), |this| this.shadow_xs())
                     .children(rows.into_iter().enumerate().map(|(i, row)| {
                         div().when(i > 0, |this| this.border_t_1().border_color(p.border)).child(row)
                     })),
@@ -386,6 +387,7 @@ impl MainWindow {
             .bg(s.card)
             .border_1()
             .border_color(s.edge.unwrap_or(p.border))
+            .when(s.edge.is_none(), |this| this.shadow_xs())
             .cursor_pointer()
             .hover(|this| this.bg(s.hover))
             .child(
@@ -429,7 +431,7 @@ impl MainWindow {
                     .px_3()
                     .py_1()
                     .rounded(px(6.))
-                    .when(selected, |this| this.bg(p.menu_hover).text_color(p.accent).font_weight(FontWeight::SEMIBOLD))
+                    .when(selected, |this| this.bg(p.button.opacity(0.14)).text_color(p.accent).font_weight(FontWeight::SEMIBOLD))
                     .when(!selected, |this| this.cursor_pointer().hover(|s| s.bg(p.menu_hover)))
                     .child(label)
                     .on_click(cx.listener(move |this, _, window, cx| {

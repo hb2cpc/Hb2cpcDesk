@@ -197,7 +197,7 @@ pub(crate) fn apply_theme(dark: bool, window: Option<&mut Window>, cx: &mut App)
     });
 }
 
-/// The personal palette the Sciter pages use (src/ui/common.css, `html.personal-window`).
+/// Slate-tinted neutrals around one blue; text pairs keep at least 4.5:1 contrast.
 #[derive(Clone, Copy)]
 pub(crate) struct Palette {
     pub accent: Hsla,
@@ -221,39 +221,40 @@ impl Palette {
     pub fn get(dark: bool) -> Self {
         if dark {
             Self {
-                accent: rgb(0x90b6ff).into(),
-                button: rgb(0x3268cf).into(),
-                gray_bg: rgb(0x151515).into(),
-                bg: rgb(0x212121).into(),
-                border: rgb(0x323232).into(),
-                text: rgb(0xf4f4f4).into(),
-                light_text: rgb(0xcdcdcd).into(),
-                lighter_text: rgb(0xababab).into(),
-                placeholder: rgb(0xa1a1a1).into(),
-                menu_hover: rgb(0x393939).into(),
-                soft: rgb(0x2c2c2c).into(),
+                accent: rgb(0x8ab4ff).into(),
+                button: rgb(0x2f6be8).into(),
+                gray_bg: rgb(0x15181d).into(),
+                // Matches the native caption colour `set_personal_title_bar` paints.
+                bg: rgb(0x1d2128).into(),
+                border: rgb(0x2e343e).into(),
+                text: rgb(0xf1f5f9).into(),
+                light_text: rgb(0xcbd5e1).into(),
+                lighter_text: rgb(0xa3aebd).into(),
+                placeholder: rgb(0x98a3b3).into(),
+                menu_hover: rgb(0x303742).into(),
+                soft: rgb(0x252a32).into(),
                 positive: rgb(0x67bc94).into(),
                 danger: rgb(0xf38c8c).into(),
                 warning: rgb(0xd09a4e).into(),
-                switch_off: rgb(0x4a4a4a).into(),
+                switch_off: rgb(0x4a5260).into(),
             }
         } else {
             Self {
-                accent: rgb(0x174eb7).into(),
-                button: rgb(0x245fce).into(),
-                gray_bg: rgb(0xf4f4f4).into(),
+                accent: rgb(0x1d4ed8).into(),
+                button: rgb(0x2563eb).into(),
+                gray_bg: rgb(0xf3f5f8).into(),
                 bg: rgb(0xffffff).into(),
-                border: rgb(0xe7e7e7).into(),
-                text: rgb(0x202020).into(),
-                light_text: rgb(0x505050).into(),
-                lighter_text: rgb(0x686868).into(),
-                placeholder: rgb(0x767676).into(),
-                menu_hover: rgb(0xededed).into(),
-                soft: rgb(0xf5f5f5).into(),
+                border: rgb(0xe2e8f0).into(),
+                text: rgb(0x0f172a).into(),
+                light_text: rgb(0x475569).into(),
+                lighter_text: rgb(0x5a6578).into(),
+                placeholder: rgb(0x677284).into(),
+                menu_hover: rgb(0xebeff4).into(),
+                soft: rgb(0xf5f7fa).into(),
                 positive: rgb(0x24835e).into(),
                 danger: rgb(0xb33d40).into(),
                 warning: rgb(0xb27b2f).into(),
-                switch_off: rgb(0xc8c8c8).into(),
+                switch_off: rgb(0xcbd5e1).into(),
             }
         }
     }

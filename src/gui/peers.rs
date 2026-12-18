@@ -696,6 +696,7 @@ impl Render for PeerList {
             .bg(s.card)
             .border_1()
             .border_color(s.edge.unwrap_or(p.border))
+            .when(s.edge.is_none(), |this| this.shadow_xs())
             .child(
                 h_flex()
                     .gap(px(16.))

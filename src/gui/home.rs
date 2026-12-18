@@ -47,6 +47,7 @@ impl MainWindow {
             .bg(s.card)
             .border_1()
             .border_color(s.edge.unwrap_or(p.border))
+            .when(s.edge.is_none(), |this| this.shadow_xs())
     }
 
     fn card_title(&self, text: &str) -> Div {
