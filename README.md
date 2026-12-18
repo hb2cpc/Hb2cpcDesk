@@ -17,7 +17,7 @@ Hb2cpcDesk 是一个个人用的远程桌面客户端，从 [RustDesk](https://g
 | 支持平台 | Windows、macOS、Linux、Android、iOS、Web | 仅 Windows x64、Linux x64 |
 | 界面 | Flutter（旧版为 Sciter） | GPUI 原生绘制，删除了 Flutter 与 Sciter |
 | Windows 分发 | 安装包 / 便携版，附带多个运行库文件 | 单文件 EXE，首次运行解包到 `%LOCALAPPDATA%\Hb2cpcDesk` |
-| 服务器 | 默认公共服务器，需手动改为自建 | 内置自建服务器地址，已保存的设置优先 |
+| 服务器 | 默认公共服务器，需手动改为自建 | 内置自建服务器地址与公钥，已保存的设置优先 |
 | 被控端后台服务 | 安装程序注册系统服务 | 便携运行，首次打开时询问一次 UAC 安装 SYSTEM 服务 |
 | 账号与地址簿 | 支持账号登录、地址簿、设备组 | 关闭；只保留本地最近会话、收藏和备注 |
 | 更新 | 官方更新检查 / 自动更新 | 关闭官方更新，改为自己发布的 Ed25519 签名更新 |
