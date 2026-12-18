@@ -155,6 +155,9 @@ Windows 上可传入 `--pe` 预览。PE 映像需包含实际网卡的驱动并�
 - 被控端的连接小窗在 Wayland 会话里优先通过 XWayland 显示，因为 GNOME 会忽略 Wayland 窗口
   请求的位置；没有可用的 X 服务器时仍用 Wayland。
 - 主题跟随系统时读取 GNOME 的 `color-scheme`（`prefer-dark`）或 `gtk-theme` 名称中的 dark。
+- 隐私屏（默认关闭，在被控端设置里允许）只支持 GNOME Wayland：把显示器的 gamma 表清零使其变黑，
+  画面采集不受影响。由 `systemd-run --user` 启动的守护进程持有，断开连接或服务退出时自动恢复。
+  不屏蔽本地键盘和鼠标。
 - RDP：控制端优先用 Remmina 打开，其次是 FreeRDP（`xfreerdp3` / `xfreerdp`）；Remmina 不接收
   保存的 RDP 密码，会自己询问。
 
@@ -185,7 +188,7 @@ Windows 上可传入 `--pe` 预览。PE 映像需包含实际网卡的驱动并�
 ## 功能范围
 
 被控端拒绝以下功能，界面入口已隐藏，官方客户端尝试发起时返回错误：远程打印、摄像头、远程
-终端、TCP 隧道、隐私模式、屏蔽本地输入；聊天消息被忽略，语音通话请求被拒绝。
+终端、TCP 隧道、屏蔽本地输入；聊天消息被忽略，语音通话请求被拒绝。
 
 TCP 隧道只放行一种目标：被控端自己的 RDP 端口。Windows 读取注册表
 `RDP-Tcp\PortNumber`（默认 3389）；Linux 为 GNOME 远程桌面的 3389（远程登录）和 3390（远程登录

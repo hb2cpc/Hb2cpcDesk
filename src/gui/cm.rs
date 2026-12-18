@@ -33,6 +33,8 @@ enum Event {
     Remove { id: i32, close: bool },
     Message(i32),
     ShowElevation(bool),
+    #[cfg(feature = "personal-lite")]
+    PrivacyScreen { id: i32, on: bool },
     Theme,
     Quit,
 }
@@ -78,6 +80,11 @@ impl InvokeUiCM for Handler {
     fn update_voice_call_state(&self, _client: &Client) {}
 
     fn file_transfer_log(&self, _action: &str, _log: &str) {}
+
+    #[cfg(feature = "personal-lite")]
+    fn update_privacy_screen(&self, id: i32, on: bool) {
+        self.send(Event::PrivacyScreen { id, on });
+    }
 }
 
 pub fn run_cm_window() {
@@ -140,6 +147,7 @@ struct Conn {
     client: Client,
     authorized_at: Instant,
     ended_at: Option<Instant>,
+    privacy_screen: bool,
 }
 
 impl Conn {
@@ -148,6 +156,7 @@ impl Conn {
             client,
             authorized_at: Instant::now(),
             ended_at: None,
+            privacy_screen: false,
         }
     }
 
@@ -249,6 +258,12 @@ impl CmWindow {
                 }
             }
             Event::ShowElevation(show) => self.show_elevation = show,
+            #[cfg(feature = "personal-lite")]
+            Event::PrivacyScreen { id, on } => {
+                if let Some(conn) = self.conns.iter_mut().find(|c| c.client.id == id) {
+                    conn.privacy_screen = on;
+                }
+            }
             Event::Theme => self.set_dark(is_dark(), window, cx),
             Event::Quit => cx.quit(),
         }
@@ -536,6 +551,10 @@ impl CmWindow {
             .filter(|o| o.peer_id == c.peer_id && !o.disconnected)
             .collect();
         let file_transfer = c.is_file_transfer || peer_live.iter().any(|o| o.is_file_transfer);
+        let privacy_screen = self
+            .conns
+            .iter()
+            .any(|o| o.privacy_screen && o.client.peer_id == c.peer_id && !o.client.disconnected);
         let live_ids: Vec<i32> = peer_live.iter().map(|o| o.id).collect();
         let name = display_name(c);
         let initial = name.chars().next().map(|ch| ch.to_uppercase().to_string()).unwrap_or_default();
@@ -648,7 +667,8 @@ impl CmWindow {
                                     })
                                     .when(file_transfer, |this| {
                                         this.child(format!("· {}", translate("Transfer file")))
-                                    }),
+                                    })
+                                    .when(privacy_screen, |this| this.child("· 隐私屏")),
                             ),
                     ),
             )

@@ -27,6 +27,10 @@ macro_rules! my_println{
 /// If it returns [`None`], then the process will terminate, and flutter gui will not be started.
 /// If it returns [`Some`], then the process will continue, and flutter gui will be started.
 pub fn core_main() -> Option<Vec<String>> {
+    #[cfg(all(target_os = "linux", feature = "personal-lite"))]
+    if crate::privacy_mode::linux_gamma::run_guard() {
+        return None;
+    }
     if !crate::common::global_init() {
         return None;
     }

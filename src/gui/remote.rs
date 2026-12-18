@@ -55,6 +55,7 @@ pub(crate) struct Peer {
     pub displays: Vec<DisplayInfo>,
     pub current_display: i32,
     pub sas_enabled: bool,
+    pub privacy_screen: bool,
     pub additions: serde_json::Map<String, serde_json::Value>,
 }
 
@@ -97,6 +98,7 @@ pub(crate) enum RemoteEvent {
     Displays(Vec<DisplayInfo>),
     CurrentDisplay(i32),
     Permission(String, bool),
+    PrivacyScreenChanged,
     Quality(Quality),
     ConnectionType {
         secured: bool,
@@ -136,6 +138,7 @@ struct Perms {
     file: bool,
     restart: bool,
     recording: bool,
+    privacy_screen: bool,
 }
 
 struct RemoteCursor {
@@ -217,6 +220,7 @@ impl RemoteView {
                 file: true,
                 restart: true,
                 recording: true,
+                privacy_screen: true,
             },
             conn: None,
             quality: Default::default(),
@@ -328,6 +332,7 @@ impl RemoteView {
                     "audio" => self.perms.audio = on,
                     "restart" => self.perms.restart = on,
                     "recording" => self.perms.recording = on,
+                    "privacy_mode" => self.perms.privacy_screen = on,
                     "file" => {
                         self.perms.file = on;
                         if !on {
@@ -339,6 +344,7 @@ impl RemoteView {
                 self.sync_grab(window, cx);
                 cx.notify();
             }
+            RemoteEvent::PrivacyScreenChanged => cx.notify(),
             RemoteEvent::Quality(q) => self.update_quality(q, cx),
             RemoteEvent::ConnectionType {
                 secured,
@@ -1174,6 +1180,10 @@ impl RemoteView {
     // ----- connection diagnostics (src/ui/diagnostics.tis) -----
 
     fn update_diagnostic(&mut self, d: Diagnostic) {
+        if matches!(d, Diagnostic::Starting) {
+            self.peer.privacy_screen = false;
+            self.perms.privacy_screen = true;
+        }
         let r = &mut self.diagnostic;
         match d {
             Diagnostic::Starting => *r = DiagnosticReport {
@@ -1448,7 +1458,6 @@ impl RemoteView {
                 self.file_copy_paste_supported() && p.file,
             ),
             ("disable-clipboard", translate("Disable clipboard"), p.keyboard && p.clipboard),
-            ("lock-after-session-end", translate("Lock after session end"), p.keyboard),
             ("show-quality-monitor", "显示连接质量".to_owned(), true),
             (
                 "i444",
@@ -1485,6 +1494,15 @@ impl RemoteView {
         }
         if p.keyboard {
             menu = menu.item(item("锁定远程电脑", Rc::new(|this, _, _| this.session.lock_screen())));
+        }
+        if self.peer.privacy_screen && p.privacy_screen {
+            let enabled = self.session.get_toggle_option("privacy-mode".into());
+            menu = menu.item(item("隐私屏", Rc::new(|this, _, _| {
+                if this.peer.privacy_screen && this.perms.privacy_screen {
+                    let on = !this.session.get_toggle_option("privacy-mode".into());
+                    this.session.toggle_privacy_mode(String::new(), on);
+                }
+            })).checked(enabled));
         }
         if p.restart && matches!(platform, "Linux" | "Windows" | "Mac OS") {
             menu = menu.item(item("重启远程电脑", Rc::new(|this, window, cx| this.confirm_restart(window, cx))));

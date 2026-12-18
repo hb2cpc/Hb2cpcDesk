@@ -34,6 +34,7 @@ const DISABLED_PERMISSIONS: &[&str] = &[
     #[cfg(not(feature = "personal-lite"))]
     keys::OPTION_ENABLE_RECORD_SESSION,
     keys::OPTION_ENABLE_BLOCK_INPUT,
+    #[cfg(not(feature = "personal-lite"))]
     keys::OPTION_ENABLE_PRIVACY_MODE,
 ];
 
@@ -138,6 +139,8 @@ pub fn init() {
         (keys::OPTION_ENABLE_FILE_TRANSFER.to_owned(), "Y".to_owned()),
         (keys::OPTION_ENABLE_AUDIO.to_owned(), "Y".to_owned()),
         (keys::OPTION_ENABLE_REMOTE_RESTART.to_owned(), "Y".to_owned()),
+        #[cfg(feature = "personal-lite")]
+        (keys::OPTION_ENABLE_PRIVACY_MODE.to_owned(), "N".to_owned()),
         (
             keys::OPTION_ALLOW_REMOTE_CONFIG_MODIFICATION.to_owned(),
             "Y".to_owned(),
@@ -184,6 +187,7 @@ pub fn init() {
         (keys::OPTION_CUSTOM_IMAGE_QUALITY.to_owned(), "70".to_owned()),
         (keys::OPTION_CUSTOM_FPS.to_owned(), "60".to_owned()),
     ]);
+    #[cfg(not(feature = "personal-lite"))]
     config::OVERWRITE_DISPLAY_SETTINGS.write().unwrap().insert(
         keys::OPTION_PRIVACY_MODE.to_owned(),
         "N".to_owned(),
@@ -303,6 +307,18 @@ mod tests {
             assert!(!crate::ui_interface::is_option_fixed(key), "{key}");
         }
         assert!(!permission_disabled(keys::OPTION_ENABLE_RECORD_SESSION));
+    }
+
+    #[cfg(all(windows, feature = "personal-lite"))]
+    #[test]
+    fn personal_privacy_screen_is_opt_in() {
+        init();
+        let key = keys::OPTION_ENABLE_PRIVACY_MODE;
+        assert!(!permission_disabled(key));
+        assert!(!crate::ui_interface::is_option_fixed(key));
+        assert_eq!(config::DEFAULT_SETTINGS.read().unwrap().get(key).map(String::as_str), Some("N"));
+        assert_eq!(crate::privacy_mode::DEFAULT_PRIVACY_MODE_IMPL.as_str(),
+            crate::privacy_mode::PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY);
     }
 
     #[cfg(all(feature = "personal-lite", target_pointer_width = "64"))]

@@ -905,6 +905,8 @@ impl Connection {
                                 }
                             };
                             conn.send(msg_out).await;
+                            #[cfg(feature = "personal-lite")]
+                            conn.send_to_cm(ipc::Data::PrivacyScreen(false));
                         }
                         #[cfg(windows)]
                         ipc::Data::DataPortableService(ipc::DataPortableService::RequestStart) => {
@@ -4367,6 +4369,11 @@ impl Connection {
         } else {
             self.turn_off_privacy(t.impl_key).await;
         }
+        #[cfg(feature = "personal-lite")]
+        self.send_to_cm(ipc::Data::PrivacyScreen(
+            privacy_mode::is_in_privacy_mode()
+                && privacy_mode::get_privacy_mode_conn_id() == Some(self.inner.id),
+        ));
     }
 
     fn change_resolution(&mut self, d: Option<usize>, r: &Resolution) {

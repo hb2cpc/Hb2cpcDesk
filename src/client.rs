@@ -3261,6 +3261,8 @@ impl LoginConfigHandler {
         if self.get_toggle_option("follow-remote-window") {
             msg.follow_remote_window = BoolOption::Yes.into();
         }
+        // No menu offers this option here, so a value saved by an older build could not be turned off.
+        #[cfg(not(feature = "personal-lite"))]
         if !view_only && self.get_toggle_option("lock-after-session-end") {
             msg.lock_after_session_end = BoolOption::Yes.into();
         }

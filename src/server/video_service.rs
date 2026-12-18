@@ -644,6 +644,16 @@ fn run(vs: VideoService) -> ResultType<()> {
         log::info!("disable dxgi with option, fall back to gdi");
         c.set_gdi();
     }
+    // Desktop duplication of the virtual display can deliver one frame and then go silent without
+    // an error (seen on VMware), which the fallbacks below cannot tell from an idle screen.
+    #[cfg(all(windows, feature = "personal-lite"))]
+    if vs.source.is_monitor()
+        && c.privacy_mode_id != INVALID_PRIVACY_MODE_CONN_ID
+        && !c.is_gdi()
+        && c.set_gdi()
+    {
+        log::info!("privacy screen is on, capture with gdi");
+    }
     let mut video_qos = VIDEO_QOS.lock().unwrap();
     let mut spf = video_qos.spf();
     let mut quality = video_qos.ratio();

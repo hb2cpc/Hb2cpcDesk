@@ -209,6 +209,7 @@ impl InvokeUiSession for GpuiHandler {
             displays: pi.displays.clone(),
             current_display: pi.current_display,
             sas_enabled: pi.sas_enabled,
+            privacy_screen: pi.features.as_ref().is_some_and(|features| features.privacy_mode),
             additions: serde_json::from_str(&pi.platform_additions).unwrap_or_default(),
         }));
     }
@@ -226,7 +227,9 @@ impl InvokeUiSession for GpuiHandler {
         }
     }
 
-    fn update_privacy_mode(&self) {}
+    fn update_privacy_mode(&self) {
+        self.remote(RemoteEvent::PrivacyScreenChanged);
+    }
 
     fn set_permission(&self, name: &str, value: bool) {
         self.remote(RemoteEvent::Permission(name.to_owned(), value));

@@ -358,6 +358,9 @@ pub enum Data {
     #[cfg(target_os = "windows")]
     ClipboardNonFile(Option<(String, Vec<ClipboardNonFile>)>),
     PrivacyModeState((i32, PrivacyModeState, String)),
+    /// server -> CM: whether this connection now holds the privacy screen.
+    #[cfg(feature = "personal-lite")]
+    PrivacyScreen(bool),
     TestRendezvousServer,
     Deployed,
     Keyboard(DataKeyboard),

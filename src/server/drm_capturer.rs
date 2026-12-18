@@ -2305,14 +2305,16 @@ pub(super) fn get_capturer_info(
     // same output assignment; dimensions stay PHYSICAL, rotated to frame orientation.
     let origin = origin.unwrap_or((d.x, d.y));
     let (cap_w, cap_h) = rotated_dims(capturer.transform, d.width as usize, d.height as usize);
+    let privacy_mode_id = crate::privacy_mode::get_privacy_mode_conn_id()
+        .unwrap_or(crate::privacy_mode::INVALID_PRIVACY_MODE_CONN_ID);
     Ok(super::video_service::CapturerInfo {
         origin,
         width: cap_w,
         height: cap_h,
         ndisplay,
         current: display_idx,
-        privacy_mode_id: 0,
-        _capturer_privacy_mode_id: 0,
+        privacy_mode_id,
+        _capturer_privacy_mode_id: privacy_mode_id,
         capturer: Box::new(capturer),
     })
 }

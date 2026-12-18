@@ -185,6 +185,9 @@ pub trait InvokeUiCM: Send + Clone + 'static + Sized {
     fn update_voice_call_state(&self, client: &Client);
 
     fn file_transfer_log(&self, action: &str, log: &str);
+
+    #[cfg(feature = "personal-lite")]
+    fn update_privacy_screen(&self, _id: i32, _on: bool) {}
 }
 
 impl<T: InvokeUiCM> Deref for ConnectionManager<T> {
@@ -454,8 +457,12 @@ impl<T: InvokeUiCM> IpcTaskRunner<T> {
                                     break;
                                 }
                                 Data::PrivacyModeState((_id, _, _)) => {
-                                    #[cfg(windows)]
+                                    #[cfg(any(windows, all(target_os = "linux", feature = "personal-lite")))]
                                     cm_inner_send(_id, data);
+                                }
+                                #[cfg(feature = "personal-lite")]
+                                Data::PrivacyScreen(on) => {
+                                    self.cm.ui_handler.update_privacy_screen(self.conn_id, on);
                                 }
                                 Data::ClickTime(ms) => {
                                     CLICK_TIME.store(ms, Ordering::SeqCst);
@@ -1418,7 +1425,7 @@ fn send_raw(msg: Message, tx: &UnboundedSender<Data>) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", feature = "personal-lite")))]
 fn cm_inner_send(id: i32, data: Data) {
     let lock = CLIENTS.read().unwrap();
     if id != 0 {

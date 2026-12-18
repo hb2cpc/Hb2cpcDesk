@@ -1,5 +1,6 @@
 //! The settings page (`renderSettings` in src/ui/index.tis).
 
+use ::base::config::keys;
 use hbb_common::config::{is_disable_settings, is_outgoing_only};
 use ui_gpui::gpui_kit::{
     component::{
@@ -39,12 +40,14 @@ pub(crate) struct SettingsState {
     devices: Vec<String>,
     service_installed: bool,
     has_hwcodec: bool,
+    has_privacy_screen: bool,
     record_dirs: Vec<(&'static str, String, String)>,
 }
 
 /// (option, stored locally, true only when the stored value is "Y").
-const TOGGLES: [(&str, bool, bool); 9] = [
+const TOGGLES: [(&str, bool, bool); 10] = [
     ("enable-udp-punch", true, false),
+    (keys::OPTION_ENABLE_PRIVACY_MODE, false, true),
     ("enable-hwcodec", false, false),
     ("enable-abr", false, false),
     ("enable-directx-capture", false, false),
@@ -92,7 +95,7 @@ impl SettingsState {
             values,
             fixed,
             codec: hbb_common::config::UserDefaultConfig::load()
-                .get(::base::config::keys::OPTION_CODEC_PREFERENCE),
+                .get(keys::OPTION_CODEC_PREFERENCE),
             audio: {
                 let audio = get_option("audio-input");
                 if audio.is_empty() { SYSTEM_SOUND.to_owned() } else { audio }
@@ -102,6 +105,7 @@ impl SettingsState {
                 .collect(),
             service_installed,
             has_hwcodec: ui::has_hwcodec() || ui::has_vram(),
+            has_privacy_screen: crate::privacy_mode::is_privacy_mode_supported(),
             record_dirs,
         }
     }
@@ -270,7 +274,10 @@ impl MainWindow {
                 .into_any_element(),
             );
         }
-        let connection = vec![self.toggle("enable-udp-punch", "启用 UDP 打洞", cx).into_any_element()];
+        let mut connection = vec![self.toggle("enable-udp-punch", "启用 UDP 打洞", cx).into_any_element()];
+        if !outgoing_only && self.settings.has_privacy_screen {
+            connection.push(self.toggle(keys::OPTION_ENABLE_PRIVACY_MODE, "允许远控开启隐私屏", cx).into_any_element());
+        }
 
         let mut video = vec![];
         if !incoming_only {

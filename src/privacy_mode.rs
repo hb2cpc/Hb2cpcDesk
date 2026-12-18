@@ -1,11 +1,9 @@
 use crate::ui_interface::get_option;
-#[cfg(windows)]
-use crate::{
-    display_service,
-    ipc::{connect, Data},
-    platform::is_installed,
-};
-#[cfg(windows)]
+#[cfg(all(windows, not(feature = "personal-lite")))]
+use crate::{display_service, platform::is_installed};
+#[cfg(any(windows, all(target_os = "linux", feature = "personal-lite")))]
+use crate::ipc::{connect, Data};
+#[cfg(any(windows, all(target_os = "linux", feature = "personal-lite")))]
 use hbb_common::tokio;
 use hbb_common::{anyhow::anyhow, bail, lazy_static, tokio::sync::oneshot, ResultType};
 use serde_derive::{Deserialize, Serialize};
@@ -23,6 +21,9 @@ pub mod win_mag;
 #[cfg(windows)]
 pub mod win_topmost_window;
 
+#[cfg(all(target_os = "linux", feature = "personal-lite"))]
+pub mod linux_gamma;
+
 #[cfg(windows)]
 mod win_virtual_display;
 #[cfg(windows)]
@@ -38,6 +39,8 @@ pub const PRIVACY_MODE_IMPL_WIN_MAG: &str = "privacy_mode_impl_mag";
 pub const PRIVACY_MODE_IMPL_WIN_EXCLUDE_FROM_CAPTURE: &str =
     "privacy_mode_impl_exclude_from_capture";
 pub const PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY: &str = "privacy_mode_impl_virtual_display";
+#[cfg(all(target_os = "linux", feature = "personal-lite"))]
+pub const PRIVACY_MODE_IMPL_LINUX_GAMMA: &str = "privacy_mode_impl_linux_gamma";
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(tag = "t", content = "c")]
@@ -87,7 +90,11 @@ pub trait PrivacyMode: Sync + Send {
 
 lazy_static::lazy_static! {
     pub static ref DEFAULT_PRIVACY_MODE_IMPL: String = {
-        #[cfg(windows)]
+        #[cfg(all(windows, feature = "personal-lite"))]
+        {
+            PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY.to_owned()
+        }
+        #[cfg(all(windows, not(feature = "personal-lite")))]
         {
             if win_exclude_from_capture::is_supported() {
                 PRIVACY_MODE_IMPL_WIN_EXCLUDE_FROM_CAPTURE
@@ -103,7 +110,11 @@ lazy_static::lazy_static! {
                 }
             }.to_owned()
         }
-        #[cfg(not(windows))]
+        #[cfg(all(target_os = "linux", feature = "personal-lite"))]
+        {
+            PRIVACY_MODE_IMPL_LINUX_GAMMA.to_owned()
+        }
+        #[cfg(not(any(windows, all(target_os = "linux", feature = "personal-lite"))))]
         {
             {
                 "".to_owned()
@@ -134,6 +145,7 @@ lazy_static::lazy_static! {
         let mut map: HashMap<&'static str, PrivacyModeCreator> = HashMap::new();
         #[cfg(windows)]
         {
+            #[cfg(not(feature = "personal-lite"))]
             if win_exclude_from_capture::is_supported() {
                 map.insert(win_exclude_from_capture::PRIVACY_MODE_IMPL, |impl_key: &str| {
                     Box::new(win_exclude_from_capture::PrivacyModeImpl::new(impl_key))
@@ -148,6 +160,10 @@ lazy_static::lazy_static! {
                     Box::new(win_virtual_display::PrivacyModeImpl::new(impl_key))
                 });
         }
+        #[cfg(all(target_os = "linux", feature = "personal-lite"))]
+        map.insert(linux_gamma::PRIVACY_MODE_IMPL, |impl_key: &str| {
+            Box::new(linux_gamma::PrivacyModeImpl::new(impl_key))
+        });
         Arc::new(Mutex::new(map))
     };
 }
@@ -286,7 +302,7 @@ pub fn turn_off_privacy(conn_id: i32, state: Option<PrivacyModeState>) -> Option
     )
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, all(target_os = "linux", feature = "personal-lite")))]
 #[tokio::main(flavor = "current_thread")]
 async fn set_privacy_mode_state(
     conn_id: i32,
@@ -300,7 +316,15 @@ async fn set_privacy_mode_state(
 }
 
 pub fn get_supported_privacy_mode_impl() -> Vec<(&'static str, &'static str)> {
-    #[cfg(target_os = "windows")]
+    #[cfg(all(windows, feature = "personal-lite"))]
+    {
+        if personal_privacy_screen_supported() {
+            vec![(PRIVACY_MODE_IMPL_WIN_VIRTUAL_DISPLAY, "privacy_mode_impl_virtual_display_tip")]
+        } else {
+            Vec::new()
+        }
+    }
+    #[cfg(all(windows, not(feature = "personal-lite")))]
     {
         let mut vec_impls = Vec::new();
 
@@ -324,10 +348,26 @@ pub fn get_supported_privacy_mode_impl() -> Vec<(&'static str, &'static str)> {
 
         vec_impls
     }
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(all(target_os = "linux", feature = "personal-lite"))]
+    {
+        if linux_gamma::is_supported() {
+            vec![(PRIVACY_MODE_IMPL_LINUX_GAMMA, "Privacy mode")]
+        } else {
+            Vec::new()
+        }
+    }
+    #[cfg(not(any(windows, all(target_os = "linux", feature = "personal-lite"))))]
     {
         Vec::new()
     }
+}
+
+#[cfg(all(windows, feature = "personal-lite"))]
+fn personal_privacy_screen_supported() -> bool {
+    !crate::platform::windows::is_winpe()
+        && crate::virtual_display_manager::is_virtual_display_supported()
+        && crate::platform::windows::personal_service_installed()
+        && crate::platform::windows::is_self_service_running()
 }
 
 #[inline]
@@ -376,7 +416,12 @@ pub fn check_privacy_mode_err(
 
 #[inline]
 pub fn is_privacy_mode_supported() -> bool {
-    !DEFAULT_PRIVACY_MODE_IMPL.is_empty()
+    #[cfg(all(windows, feature = "personal-lite"))]
+    { personal_privacy_screen_supported() }
+    #[cfg(all(target_os = "linux", feature = "personal-lite"))]
+    { linux_gamma::is_supported() }
+    #[cfg(not(feature = "personal-lite"))]
+    { !DEFAULT_PRIVACY_MODE_IMPL.is_empty() }
 }
 
 #[inline]
