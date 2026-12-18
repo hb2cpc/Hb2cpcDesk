@@ -7,6 +7,7 @@ use ui_gpui::gpui_kit::{
         h_flex, v_flex,
         button::{Button, ButtonVariants as _},
         menu::{DropdownMenu as _, PopupMenuItem},
+        scroll::ScrollableElement as _,
         switch::Switch,
         Disableable as _,
     },
@@ -370,17 +371,23 @@ impl MainWindow {
         groups.push(self.group(&translate("About"), self.about_rows(cx)).into_any_element());
 
         div()
-            .id("settings-scroll")
             .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.settings_scroll)
+            .relative()
             .child(
-                v_flex()
-                    .w_full()
-                    .p_4()
-                    .gap_5()
-                    .children(groups),
+                div()
+                    .id("settings-scroll")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.settings_scroll)
+                    .child(
+                        v_flex()
+                            .w_full()
+                            .p_4()
+                            .gap_5()
+                            .children(groups),
+                    ),
             )
+            .vertical_scrollbar(&self.settings_smooth.bar(&self.settings_scroll))
     }
 
     /// Folds the less used groups; closed each time the app starts.

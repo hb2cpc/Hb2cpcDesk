@@ -8,13 +8,14 @@ use ui_gpui::gpui_kit::{
         h_flex, v_flex,
         button::{Button, ButtonVariants as _},
         input::{Input, InputState},
+        scroll::ScrollableElement as _,
         ActiveTheme as _, WindowExt as _,
     },
     prelude::FluentBuilder as _,
     *,
 };
 
-use super::{icons, main_window::MainWindow, path_icon, translate};
+use super::{icons, main_window::MainWindow, path_icon, smooth_scroll::SmoothScroll, translate};
 use crate::ui_interface as ui;
 
 type OnOk = Rc<dyn Fn(&mut Window, &mut App) -> bool>;
@@ -74,8 +75,32 @@ pub(crate) fn message(window: &mut Window, cx: &mut App, title: &str, text: &str
 
 /// "更新日志" of the About group. The text uses only `## `, `### `, `- ` and plain lines.
 pub(crate) fn changelog(window: &mut Window, cx: &mut App) {
-    window.open_dialog(cx, |dialog, _, cx| {
+    let body = cx.new(|_| Changelog::default());
+    window.open_dialog(cx, move |dialog, _, _| {
         let dialog = dialog.text_size(px(14.));
+        dialog
+            .title("更新日志")
+            .w(px(560.))
+            .child(body.clone())
+            .footer(footer(&translate("OK"), false, Rc::new(|_, _| true)))
+    });
+}
+
+/// The dialog's own scroll area jumps a whole wheel step and keeps its handle to itself, so the
+/// text scrolls in one that fits inside it.
+#[derive(Default)]
+struct Changelog {
+    scroll: ScrollHandle,
+    smooth: SmoothScroll,
+}
+
+impl Render for Changelog {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.smooth.step(&self.scroll) {
+            window.request_animation_frame();
+        }
+        // Dialog margins, title and footer take about 145px.
+        let height = (window.viewport_size().height - px(160.)).max(px(120.)).min(px(520.));
         let muted = cx.theme().muted_foreground;
         let lines = include_str!("../../res/personal/changelog.md")
             .lines()
@@ -102,12 +127,21 @@ pub(crate) fn changelog(window: &mut Window, cx: &mut App) {
                     div().text_color(muted).child(line).into_any_element()
                 }
             });
-        dialog
-            .title("更新日志")
-            .w(px(560.))
-            .child(v_flex().gap_1p5().py_2().children(lines))
-            .footer(footer(&translate("OK"), false, Rc::new(|_, _| true)))
-    });
+        // Reaches over the dialog's 16px padding, so the scrollbar sits at its edge.
+        div()
+            .relative()
+            .h(height)
+            .mr(px(-16.))
+            .child(
+                div()
+                    .id("changelog-scroll")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .child(v_flex().gap_1p5().py_2().pr_4().children(lines)),
+            )
+            .vertical_scrollbar(&self.smooth.bar(&self.scroll))
+    }
 }
 
 /// "服务器连通性测试", opened from the status pill in the title bar.

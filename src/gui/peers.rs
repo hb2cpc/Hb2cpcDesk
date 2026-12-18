@@ -13,6 +13,7 @@ use ui_gpui::gpui_kit::{
         button::{Button, ButtonVariants as _},
         input::{Input, InputEvent, InputState},
         menu::{PopupMenu, PopupMenuItem},
+        scroll::ScrollableElement as _,
         Icon,
     },
     prelude::FluentBuilder as _,
@@ -733,12 +734,15 @@ impl Render for PeerList {
                     .flex_1()
                     .min_h_0()
                     .relative()
+                    // Takes in the card's 12px padding on the right, for the scrollbar.
+                    .mr(px(-12.))
                     .overflow_hidden()
                     .when(!leaving.is_empty(), |this| {
                         this.child(
                             v_flex()
                                 .absolute()
                                 .w_full()
+                                .pr(px(12.))
                                 .top(px(-self.leaving.1))
                                 .left(px(-eased * dir * TAB_SLIDE))
                                 .opacity((1. - eased * 1.6).max(0.))
@@ -752,24 +756,32 @@ impl Render for PeerList {
                     .items_center()
                     .justify_center()
                     .gap_2()
+                    .pr(px(12.))
                     .text_color(p.lighter_text)
                     .child(path_icon(icons::EMPTY).size(px(32.)))
                     .child(empty_text)
                     .into_any_element()
             } else {
                 div()
-                    .id("peer-scroll")
+                    .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
                     .child(
-                        v_flex()
-                            .relative()
-                            .gap(px(PITCH - ROW_H))
-                            .children(rows)
-                            .children(floating),
+                        div()
+                            .id("peer-scroll")
+                            .size_full()
+                            .pr(px(12.))
+                            .overflow_y_scroll()
+                            .track_scroll(&self.scroll)
+                            .child(
+                                v_flex()
+                                    .relative()
+                                    .gap(px(PITCH - ROW_H))
+                                    .children(rows)
+                                    .children(floating),
+                            ),
                     )
+                    .vertical_scrollbar(&self.smooth.bar(&self.scroll))
                     .into_any_element()
             })),
             )

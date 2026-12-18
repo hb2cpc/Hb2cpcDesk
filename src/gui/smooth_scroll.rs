@@ -3,9 +3,9 @@
 //! GPUI still decides which container scrolls and by how much, so dialogs and menus above the
 //! container keep their own wheel handling.
 
-use std::time::Instant;
+use std::{cell::Cell, rc::Rc, time::Instant};
 
-use ui_gpui::gpui_kit::*;
+use ui_gpui::gpui_kit::{component::scroll::ScrollbarHandle, *};
 
 /// Seconds for the remaining distance to shrink by about two thirds.
 const TIME_CONSTANT: f32 = 0.07;
@@ -15,11 +15,47 @@ pub(crate) struct SmoothScroll {
     shown: Option<f32>,
     target: f32,
     last: Option<Instant>,
+    placed: Rc<Cell<bool>>,
+}
+
+/// The handle for a scrollbar of a smoothly scrolled container. Dragging the thumb sets the
+/// offset directly: gliding after it would lag behind the pointer.
+#[derive(Clone)]
+pub(crate) struct BarHandle {
+    handle: ScrollHandle,
+    placed: Rc<Cell<bool>>,
+}
+
+impl ScrollbarHandle for BarHandle {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        ScrollbarHandle::viewport_bounds(&self.handle)
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        self.handle.offset()
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.handle.set_offset(offset);
+        self.placed.set(true);
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        ScrollbarHandle::content_size(&self.handle)
+    }
 }
 
 impl SmoothScroll {
+    pub(crate) fn bar(&self, handle: &ScrollHandle) -> BarHandle {
+        BarHandle { handle: handle.clone(), placed: self.placed.clone() }
+    }
+
     /// Call at the start of the view's render; true while a glide needs another frame.
     pub(crate) fn step(&mut self, handle: &ScrollHandle) -> bool {
+        if self.placed.take() {
+            self.sync(handle);
+            return false;
+        }
         let max = f32::from(handle.max_offset().y).max(0.);
         let clamp = |y: f32| y.clamp(-max, 0.);
         let offset = f32::from(handle.offset().y);
