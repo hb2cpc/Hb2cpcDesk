@@ -72,6 +72,44 @@ pub(crate) fn message(window: &mut Window, cx: &mut App, title: &str, text: &str
     });
 }
 
+/// "更新日志" of the About group. The text uses only `## `, `### `, `- ` and plain lines.
+pub(crate) fn changelog(window: &mut Window, cx: &mut App) {
+    window.open_dialog(cx, |dialog, _, cx| {
+        let dialog = dialog.text_size(px(14.));
+        let muted = cx.theme().muted_foreground;
+        let lines = include_str!("../../res/personal/changelog.md")
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .enumerate()
+            .map(|(i, line)| {
+                if let Some(version) = line.strip_prefix("## ") {
+                    div()
+                        .when(i > 0, |this| this.pt_6())
+                        .text_size(px(16.))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(version)
+                        .into_any_element()
+                } else if let Some(section) = line.strip_prefix("### ") {
+                    div().pt_3().font_weight(FontWeight::SEMIBOLD).child(section).into_any_element()
+                } else if let Some(item) = line.strip_prefix("- ") {
+                    h_flex()
+                        .items_start()
+                        .gap_2()
+                        .child(div().flex_shrink_0().text_color(muted).child("•"))
+                        .child(div().flex_1().min_w_0().child(item))
+                        .into_any_element()
+                } else {
+                    div().text_color(muted).child(line).into_any_element()
+                }
+            });
+        dialog
+            .title("更新日志")
+            .w(px(560.))
+            .child(v_flex().gap_1p5().py_2().children(lines))
+            .footer(footer(&translate("OK"), false, Rc::new(|_, _| true)))
+    });
+}
+
 /// "服务器连通性测试", opened from the status pill in the title bar.
 pub(crate) fn server_test(window: &mut Window, cx: &mut App) {
     let result: Rc<RefCell<Option<serde_json::Value>>> = Default::default();

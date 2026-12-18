@@ -331,7 +331,7 @@ impl MainWindow {
                     "安全",
                     vec![self
                         .setting_row(
-                            translate("Set permanent password"),
+                            "固定密码",
                             None,
                             Button::new("permanent-password")
                                 .outline()
@@ -557,6 +557,17 @@ impl MainWindow {
                 .into_any_element(),
             );
         }
+        rows.push(
+            self.setting_row(
+                "更新日志",
+                Some("各版本的新功能和改进".to_owned()),
+                Button::new("changelog")
+                    .outline()
+                    .label("查看")
+                    .on_click(|_, window, cx| super::dialogs::changelog(window, cx)),
+            )
+            .into_any_element(),
+        );
         let link = |id: &'static str, url: &'static str| {
             Button::new(id)
                 .outline()
