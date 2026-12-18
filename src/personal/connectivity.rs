@@ -131,7 +131,7 @@ async fn probe(host: String, id: bool) -> serde_json::Value {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hbb_common::{rendezvous_proto::TestNatResponse, Stream};
+    use hbb_common::{rendezvous_proto::TestNatResponse, tokio::io::AsyncReadExt, Stream};
 
     #[test]
     fn relay_tracks_the_id_server_with_its_own_port() {
@@ -155,8 +155,9 @@ mod tests {
             reply.set_test_nat_response(TestNatResponse::default());
             stream.send(&reply).await.unwrap();
             drop(listener.accept().await.unwrap());
-            let (relay, _) = listener.accept().await.unwrap();
-            assert!(relay.readable().await.is_ok());
+            let (mut relay, _) = listener.accept().await.unwrap();
+            // `readable()` may return at once with nothing to read, which would close the relay early.
+            assert!(matches!(relay.read(&mut [0; 1]).await, Ok(0)));
         });
         assert_eq!(probe(addr.to_string(), true).await["ok"], true);
         assert_eq!(probe(addr.to_string(), true).await["ok"], false);
