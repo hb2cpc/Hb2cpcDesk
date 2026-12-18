@@ -125,7 +125,7 @@ pub fn init() {
         (keys::OPTION_API_SERVER.to_owned(), String::new()),
         (
             keys::OPTION_KEY.to_owned(),
-            "63SgOQQn5ONgKICrCtA7XX8Q69yWm7M+QZYM6JQAsWE=".to_owned(),
+            "j6pIp9xgt0alg3lb05zGFeKEUb94GJL5jKursIi5oGs=".to_owned(),
         ),
         (keys::OPTION_APPROVE_MODE.to_owned(), "both".to_owned()),
         (
@@ -251,7 +251,7 @@ mod tests {
             (keys::OPTION_API_SERVER, ""),
             (
                 keys::OPTION_KEY,
-                "63SgOQQn5ONgKICrCtA7XX8Q69yWm7M+QZYM6JQAsWE=",
+                "j6pIp9xgt0alg3lb05zGFeKEUb94GJL5jKursIi5oGs=",
             ),
         ] {
             let expected = saved.get(key).map(String::as_str).unwrap_or(default);

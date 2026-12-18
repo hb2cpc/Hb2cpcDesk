@@ -170,7 +170,7 @@ Windows 上可传入 `--pe` 预览。PE 映像需包含实际网卡的驱动并�
 | ID 服务器 | `hb2cpc.top` |
 | 中继服务器 | `hb2cpc.top` |
 | API 服务器 | 空 |
-| Key | `63SgOQQn5ONgKICrCtA7XX8Q69yWm7M+QZYM6JQAsWE=` |
+| Key | `j6pIp9xgt0alg3lb05zGFeKEUb94GJL5jKursIi5oGs=` |
 
 - **密码**：内置一个所有电脑共用的预设固定密码，以 hbb_common 的预设密码机制保存（程序里只有
   加盐哈希）。本机设置过固定密码的以本机为准。知道 ID 的人都能连接，需要更高安全性时在
