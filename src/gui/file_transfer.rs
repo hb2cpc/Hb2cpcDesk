@@ -12,6 +12,7 @@ use ui_gpui::gpui_kit::{
     component::{
         button::{Button, ButtonVariants as _},
         checkbox::Checkbox,
+        Disableable as _,
         h_flex,
         input::{Input, InputEvent, InputState},
         v_flex, ActiveTheme as _, Sizable as _, WindowExt as _,
@@ -25,7 +26,7 @@ use super::{
     session::{FileEvent, GpuiSession},
     translate, Palette,
 };
-use crate::client::{FileManager, Interface};
+use crate::client::FileManager;
 
 const NAME_MIN_W: f32 = 120.;
 const LOCAL: usize = 0;
@@ -367,8 +368,8 @@ impl FileTransfer {
         }
         if is_remote {
             self.session.read_remote_dir(path, self.panes[side].show_hidden);
-        } else {
-            self.read_local(path, window, cx);
+        } else if !self.read_local(path.clone(), window, cx) {
+            show_error(window, cx, "Failed", &format!("无法打开 {path}"));
         }
     }
 
@@ -450,15 +451,15 @@ impl FileTransfer {
             FileEvent::Done { id, file_num } => self.job_done(id, file_num, window, cx),
             FileEvent::Error { id, err, file_num } => {
                 if self.deleting_single.contains(&id) {
-                    self.session.msgbox("custom-error", "Delete File", &err, "");
+                    show_error(window, cx, "Delete File", &err);
                     return;
                 }
                 if self.create_dir_jobs.contains_key(&id) {
-                    self.session.msgbox("custom-error", "Create Folder", &err, "");
+                    show_error(window, cx, "Create Folder", &err);
                     return;
                 }
                 if file_num < 0 {
-                    self.session.msgbox("custom-error", "Failed", &err, "");
+                    show_error(window, cx, "Failed", &err);
                 }
                 self.update_job_status(id, file_num, Some(err), 0., 0., window, cx);
             }
@@ -813,16 +814,18 @@ impl FileTransfer {
         let this = cx.weak_entity();
         let ok: Rc<dyn Fn(&mut Window, &mut App) -> bool> = {
             let input = input.clone();
-            Rc::new(move |_, cx| {
+            Rc::new(move |window, cx| {
                 let name = input.read(cx).value().trim().to_owned();
                 if name.is_empty() {
                     return true;
                 }
-                this.update(cx, |this, _| {
+                this.update(cx, |this, cx| {
                     let is_remote = side == REMOTE;
                     if name.contains(this.sep(is_remote)) {
-                        this.session
-                            .msgbox("custom-error", "Create Folder", "Invalid folder name", "");
+                        // This dialog closes first.
+                        window.defer(cx, |window, cx| {
+                            show_error(window, cx, "Create Folder", "Invalid folder name")
+                        });
                         return;
                     }
                     let path = this.join_path(side, &name);
@@ -1078,6 +1081,7 @@ impl FileTransfer {
             .small()
             .label(translate(if is_remote { "Receive" } else { "Send" }))
             .icon(path_icon(if is_remote { icons::BACK } else { icons::FORWARD }))
+            .disabled(pane.selected.is_empty())
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.send(side);
                 cx.notify();
@@ -1090,6 +1094,7 @@ impl FileTransfer {
             )
             .child(
                 tool("delete", icons::TRASH, translate("Delete"))
+                    .disabled(pane.selected.is_empty())
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.delete(side, window, cx);
                         cx.notify();
@@ -1292,6 +1297,12 @@ impl FileTransfer {
                     })),
             )
     }
+}
+
+/// Shown in this page's own window: the session's message box belongs to the remote desktop, whose
+/// window may be behind this one.
+fn show_error(window: &mut Window, cx: &mut App, title: &str, text: &str) {
+    super::dialogs::message(window, cx, &translate(title), &translate(text));
 }
 
 impl Render for FileTransfer {

@@ -504,17 +504,19 @@ pub fn run_session_window(args: &[String]) {
         .run(move |cx| {
             gpui_kit::init(cx);
             let options = window_options(&session, cx);
-            gpui_kit::open_window(options, cx, move |window, cx| {
+            let opening = gpui_kit::open_window(options, cx, move |window, cx| {
                 SessionWindow::new(session, rx, window, cx)
-            })
-            .detach_and_log_err(cx);
+            });
+            super::quit_unless_opened(opening, true, cx);
         });
 }
 
 fn window_options(session: &GpuiSession, cx: &mut App) -> WindowOptions {
     if !session.is_file_transfer() && !session.is_port_forward() {
+        let (bounds, display_id) = RemoteView::window_bounds(cx);
         return WindowOptions {
-            window_bounds: Some(RemoteView::window_bounds(cx)),
+            window_bounds: Some(bounds),
+            display_id,
             window_min_size: Some(gpui::size(px(500.), px(300.))),
             app_id: Some(APP_NAME.to_owned()),
             ..TitleBar::window_options()
@@ -600,8 +602,11 @@ impl SessionWindow {
                 this.update(cx, |this: &mut Self, cx| this.closing(window, cx)).ok();
                 true
             });
-            cx.on_window_closed(|cx, _| {
-                if cx.windows().is_empty() {
+            // The desktop's file-transfer window only hides when closed, so it would keep the
+            // process alive, and the main window would take this peer for still connected.
+            let main = window.window_handle().window_id();
+            cx.on_window_closed(move |cx, closed| {
+                if closed == main || cx.windows().is_empty() {
                     cx.quit();
                 }
             })

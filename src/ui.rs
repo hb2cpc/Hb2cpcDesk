@@ -24,6 +24,8 @@ pub fn start(args: &mut [String]) {
     match args.first().map(String::as_str) {
         None => crate::gui::run_main_window(),
         Some("--cm") => crate::gui::run_cm_window(),
+        #[cfg(windows)]
+        Some("--setup" | "--setup-uninstall") => crate::gui::run_installer_window(args),
         Some("--connect" | "--file-transfer" | "--port-forward" | "--rdp") if args.len() > 1 => {
             crate::gui::run_session_window(args)
         }

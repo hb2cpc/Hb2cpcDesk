@@ -31,12 +31,15 @@ def main():
     args = parser.parse_args()
     version_file = RES / "version.txt"
     version = version_file.read_text().strip()
-    if not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){2}", version):
+    if not re.fullmatch(r"(?:0|[1-9][0-9]{0,8})(?:\.(?:0|[1-9][0-9]{0,8})){1,2}", version):
         parser.error("Invalid version in res/personal/version.txt")
     ext = args.package.suffix.lower()
     if ext not in (".exe", ".deb"):
         parser.error("Expected an EXE or DEB")
     platform = "windows-x64" if ext == ".exe" else "linux-x64"
+    # Installed copies update with the installer, the single-file EXE with a new single-file EXE.
+    if ext == ".exe" and args.package.stem.lower().endswith("-setup"):
+        platform += "-setup"
     if args.package.stat().st_mtime < version_file.stat().st_mtime:
         parser.error("Rebuild the package after changing version.txt")
     if not 0 < args.package.stat().st_size <= 128 * 1024 * 1024:

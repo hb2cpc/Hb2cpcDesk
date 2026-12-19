@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use winapi::um::winuser::{MessageBoxW, IDYES, MB_ICONINFORMATION, MB_YESNO};
 use winreg::{enums::HKEY_LOCAL_MACHINE, RegKey};
 
-fn paths_match(left: &Path, right: &Path) -> bool {
+pub(super) fn paths_match(left: &Path, right: &Path) -> bool {
     let left: PathBuf = left.components().collect();
     let right: PathBuf = right.components().collect();
     left.as_os_str().eq_ignore_ascii_case(right.as_os_str())

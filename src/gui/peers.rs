@@ -951,7 +951,6 @@ fn peer_menu(
     let mut menu = menu
         .item(connect(connect_label, "connect"))
         .item(connect(translate("Transfer file"), "file-transfer"))
-        .item(connect(translate("TCP tunneling"), "port-forward"))
         .item({
             let id = id.clone();
             PopupMenuItem::new(translate("Always connect via relay"))
@@ -967,7 +966,19 @@ fn peer_menu(
     menu = menu
         .item({
             let id = id.clone();
-            PopupMenuItem::new(translate("WOL")).on_click(move |_, _, _| crate::lan::send_wol(id.clone()))
+            PopupMenuItem::new(translate("WOL")).on_click(move |_, window, cx| {
+                let known = hbb_common::config::LanPeers::load()
+                    .peers
+                    .iter()
+                    .any(|peer| peer.id == id && peer.ip_mac.values().any(|mac| !mac.is_empty()));
+                let text = if known {
+                    crate::lan::send_wol(id.clone());
+                    "已发送唤醒信号。对方需要在同一局域网，并已开启网络唤醒。"
+                } else {
+                    "还不知道这台设备的网卡地址。请在它开机时打开一次「已发现」列表，之后再试。"
+                };
+                super::dialogs::message(window, cx, &translate("WOL"), text);
+            })
         })
         .separator();
     if tab != Tab::Lan {
@@ -992,7 +1003,13 @@ fn peer_menu(
         let id = id.clone();
         menu = menu.item(
             PopupMenuItem::new(translate("Create desktop shortcut"))
-                .on_click(move |_, _, _| ui::create_shortcut(id.clone())),
+                .on_click(move |_, window, cx| {
+                    let text = match crate::platform::windows::create_personal_peer_shortcut(&id) {
+                        Ok(()) => "已在桌面创建快捷方式".to_owned(),
+                        Err(err) => format!("没有创建成功：{err}"),
+                    };
+                    super::dialogs::message(window, cx, &translate("Create desktop shortcut"), &text);
+                }),
         );
     }
     if ui::peer_has_password(id.clone()) {

@@ -26,6 +26,8 @@ const CODECS: [(&str, &str); 6] = [
     ("h264", "H.264"),
     ("h265", "H.265"),
 ];
+// The service row stays hidden for now.
+const SHOW_UNINSTALL_SERVICE: bool = false;
 const SYSTEM_SOUND: &str = "System Sound";
 const CHEVRON_DOWN: &str = "M6 9l6 6 6-6";
 const CHEVRON_RIGHT: &str = "M9 6l6 6-6 6";
@@ -242,7 +244,7 @@ impl MainWindow {
         if cfg!(windows) {
             general.push(self.toggle("personal-autostart", "开机自动启动", cx).into_any_element());
         }
-        if self.settings.service_installed {
+        if SHOW_UNINSTALL_SERVICE && self.settings.service_installed {
             let p = self.palette();
             general.push(
                 self.setting_row(
@@ -613,28 +615,21 @@ impl MainWindow {
         let info = &self.update["update"];
         let state = info["state"].as_str().unwrap_or_default();
         if state == "available" {
-            let release = &info["release"];
+            let release = info["release"].clone();
             let size = release["size"].as_f64().unwrap_or_default() / 1_048_576.;
             return self.setting_row(
                 format!("新版本 {} · {size:.1} MB", release["version"].as_str().unwrap_or_default()),
                 release["notes"].as_str().map(str::to_owned),
-                Button::new("download-update")
+                Button::new("install-update")
                     .primary()
-                    .label("下载新版")
-                    .on_click(cx.listener(|this, _, _, cx| this.update_action("download", cx))),
-            );
-        }
-        if state == "saved" {
-            let hint = if cfg!(windows) { "请从托盘退出后替换原程序" } else { "请使用系统安装器打开 DEB" };
-            return self.setting_row(
-                "已下载并通过校验",
-                info["path"].as_str().map(str::to_owned),
-                div().text_size(px(13.)).child(hint),
+                    .label("立即更新")
+                    .on_click(move |_, window, cx| super::dialogs::update_available(window, cx, &release)),
             );
         }
         let text = match state {
             "checking" => "正在检查更新…".to_owned(),
             "downloading" => "正在下载并校验安装包…".to_owned(),
+            "installing" => "正在安装，完成后会自动重新打开…".to_owned(),
             "current" => "已是最新版本".to_owned(),
             "error" => info["message"].as_str().unwrap_or_default().to_owned(),
             _ => String::new(),

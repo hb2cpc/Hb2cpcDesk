@@ -7,6 +7,9 @@ fn main() {
         res.set("FileDescription", "Hb2cpcDesk")
             .set("ProductName", "Hb2cpcDesk")
             .set("OriginalFilename", "Hb2cpcDesk.exe");
+        #[cfg(feature = "personal-setup")]
+        res.set("FileDescription", "Hb2cpcDesk Setup")
+            .set("OriginalFilename", "Hb2cpcDesk-Setup.exe");
         let icon = if cfg!(feature = "personal-lite") {
             "../../res/personal/icon.ico"
         } else {

@@ -66,18 +66,23 @@ location ^~ /hb2cpcdesk/ {
 
 ## 3. 在开发电脑上准备更新
 
-首次包含检查更新功能的版本需手动分发。个人版独立版本写在 `res/personal/version.txt`，初始为 `1.0.0`。
-每次发布先升高三段式版本号，例如 `1.0.1`，并在 `res/personal/changelog.md` 最上面加一段该版本的更新日志，再重新构建需要发布的平台。保留 RustDesk 的协议版本和 DEB 包原有的版本规则。
+首次包含检查更新功能的版本需手动分发。个人版独立版本写在 `res/personal/version.txt`，正式版从 `1.0` 开始，`1.0` 等同于 `1.0.0`。
+正式版之前的测试版编号到 `1.0.2`，这些电脑要手动安装一次正式版，否则收不到低于 `1.0.3` 的更新，也不认识 `1.1` 这样的两段式版本号。
+每次发布先升高版本号，例如 `1.1` 或 `1.0.1`，并在 `res/personal/changelog.md` 最上面加一段该版本的更新日志，再重新构建需要发布的平台。保留 RustDesk 的协议版本和 DEB 包原有的版本规则。
 
 在项目根目录运行下列命令。只发布一个平台时执行对应的两条命令即可。
 
 ```powershell
-.\build-personal.cmd
-python .\publish-personal.py .\build\personal\Hb2cpcDesk.exe --notes "本次 Windows 版的更新内容"
+.\build-personal-lite.ps1 -Portable
+python .\publish-personal.py .\build\personal\Hb2cpcDesk-win-x64-1.0-setup.exe --notes "本次 Windows 版的更新内容"
+python .\publish-personal.py .\build\personal\Hb2cpcDesk-win-x64-1.0-portable.exe --notes "本次 Windows 版的更新内容"
 
 wsl.exe -d Ubuntu-22.04 -- bash /mnt/f/Projects/Hb2cpcDesk/build-personal-linux.sh
-python .\publish-personal.py .\build\personal\Hb2cpcDesk-linux-x64.deb --notes "本次 Linux 版的更新内容"
+python .\publish-personal.py .\build\personal\Hb2cpcDesk-linux-x64-1.0.deb --notes "本次 Linux 版的更新内容"
 ```
+
+用安装包安装的电脑从 `windows-x64-setup/` 更新，使用单文件 EXE 的电脑从 `windows-x64/` 更新。两种都有人用时，
+用 `-Portable` 构建，对 `-setup.exe` 和 `-portable.exe` 各执行一次发布命令，并上传两个目录。
 
 发布脚本使用 Python 3 和 OpenSSL 3，支持 Git for Windows 附带的 OpenSSL。
 签名私钥在开发电脑的 `%USERPROFILE%\.hb2cpcdesk\update-ed25519.pem`。请加密离线备份，勿上传到服务器或提交到仓库。
@@ -91,14 +96,23 @@ python .\publish-personal.py .\build\personal\Hb2cpcDesk-linux-x64.deb --notes "
 ## 4. 验证
 
 ```powershell
+curl.exe --fail https://update.hb2cpc.top/hb2cpcdesk/windows-x64-setup/latest.json
 curl.exe --fail https://update.hb2cpc.top/hb2cpcdesk/windows-x64/latest.json
 curl.exe --fail https://update.hb2cpc.top/hb2cpcdesk/linux-x64/latest.json
 ```
 
-在「设置 → 关于」点击「检查更新」。相同或更旧版本显示已是最新，较新版本显示说明、大小和下载按钮。
-启动检查默认开启，24 小时内最多自动请求一次，手动检查可随时执行。只请求对应平台的静态文件。
-下载时验证签名所覆盖的大小与 SHA-256，成功后保存到系统下载目录，若未配置下载目录则使用用户主目录。不会覆盖同名文件。
+在「设置 → 关于」点击「检查更新」。相同或更旧版本显示已是最新，较新版本弹出提示，显示说明和大小。
+自动检查默认开启，程序运行期间每 24 小时最多请求一次，失败则一小时后重试；手动检查可随时执行。只请求对应平台的静态文件。
+发现新版本时，藏在托盘的主窗口会显示出来但不抢占焦点。选择「取消」后不再弹出，直到下次启动后的检查或手动检查；标题栏会保留提示。
 
-Windows 先结束会话，从托盘退出，确认服务停止后用新版替换原 EXE，保留原名和路径，再启动并验证可连接。
-若只有当前远控通道可用，请等有本地操作人或备用连接后再退出。Linux 用系统安装器打开已验证的 DEB。
-客户端不会自动执行下载的文件、接管系统服务或回滚。PE 原生窗口没有更新入口。
+点击「立即更新」后，程序下载安装包，验证签名所覆盖的大小与 SHA-256，然后自动安装并重新打开，期间会断开远程连接：
+
+- **Windows（安装包）**：关闭窗口并打开新版安装程序，弹一次 UAC，安装后自动打开新版。确认 UAC 之前后台服务
+  保持运行，可以远程点「是」；拒绝则重新打开旧版。
+- **Windows（单文件）**：停止后台服务，关闭远控窗口，用新版覆盖原 EXE（保留文件名和位置），再启动新版并恢复服务，不需要管理员授权。
+  原 EXE 所在文件夹必须可以写入。
+- **Linux**：弹出密码框，授权后用 `dpkg` 安装 DEB，再打开新版。
+
+覆盖之前的任何一步失败，都会保留旧版并恢复后台服务。新版启动后的问题不会自动回滚。
+通过远控更新唯一的一台远程电脑前，请先在另一台电脑上验证该版本。PE 原生窗口没有更新入口。
+不含自动安装功能的旧客户端只能下载安装包，需要最后手动替换一次。

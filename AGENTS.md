@@ -2,9 +2,15 @@
 
 ## Hb2cpcDesk 个人版交付
 
-* 每次完成代码或界面修改后，在仓库根目录运行 `.\build-personal-lite.ps1`，校验单文件包，交付 `build/personal/Hb2cpcDesk.exe`。常规交付不使用 `-StageOnly`。
-* 常规交付只编译 Windows EXE。只有用户明确要求时才编译 Linux deb（`build-personal-linux.sh`）或部署到 Ubuntu 主机，即使改动也影响 Linux 端。
-* 新包校验成功后再替换旧包。Windows 只保留最新版单文件 EXE，清理本次的临时目录、日志、截图和旧版副本。构建失败时保留上次可用的成品。
+* 每次完成代码或界面修改后，在仓库根目录运行 `.\build-personal-lite.ps1`，默认只编译并校验 Windows 安装包，交付 `build/personal/Hb2cpcDesk-win-x64-<版本>-setup.exe`。常规交付不使用 `-StageOnly`。
+* 下列产物只在用户明确要求时才编译，即使改动也影响它们：
+  * Windows 单文件版：运行 `.\build-personal-lite.ps1 -Portable`，与安装包一起生成。
+  * Linux deb：运行 `build-personal-linux.sh`。部署到 Ubuntu 主机也需要用户明确要求。
+* 产物统一命名，版本号取自 `res/personal/version.txt`，由脚本生成，不手动改名：
+  * `Hb2cpcDesk-win-x64-1.0-setup.exe`（安装包）
+  * `Hb2cpcDesk-win-x64-1.0-portable.exe`（单文件版）
+  * `Hb2cpcDesk-linux-x64-1.0.deb`（Linux）
+* 新包校验成功后再替换旧包。`build/personal/` 里每个平台只保留最近一次构建的产物，旧的安装包和单文件版由脚本删除；清理本次的临时目录、日志、截图和旧版副本。构建失败时保留上次可用的成品。
 * 保持 `build/` 整洁。优先复用现有脚本，日志直接输出到终端。除非用户要求，不生成额外的调试客户端、测试副本、其他平台安装包和发布压缩包。清理时保留工具链、依赖缓存、签名密钥和用户文件。
 * Windows 个人版在 Windows 原生构建。需要 Linux 产物时才使用 WSL，只复制本次构建所需源码，排除 Windows 的 `build/`、`target/` 和旧安装包。大体积编译输出放在项目盘的临时目录，结束后清理源码副本、打包暂存和一次性下载文件。
 * 远控、后台服务和开机启动等行为应对用户透明并经授权。遇到火绒等安全软件告警，核对文件路径、来源和哈希，报告风险，停止运行被标记的文件。不得关闭防护、添加排除项或通过改造程序来规避检测。

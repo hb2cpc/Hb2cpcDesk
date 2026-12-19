@@ -20,6 +20,17 @@ pub(crate) fn personal_tray_ready() -> bool {
     PERSONAL_TRAY_READY.load(Ordering::Acquire)
 }
 
+#[cfg(all(windows, feature = "personal-lite"))]
+static PERSONAL_TRAY_HIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// Ending the process without this leaves a dead icon in the tray until the pointer crosses it.
+#[cfg(all(windows, feature = "personal-lite"))]
+pub(crate) fn hide_personal_tray() {
+    PERSONAL_TRAY_HIDDEN.store(true, Ordering::Release);
+    // The event loop below wakes up every 100 ms.
+    std::thread::sleep(Duration::from_millis(250));
+}
+
 pub fn start_tray() {
     if crate::ui_interface::get_builtin_option(keys::OPTION_HIDE_TRAY) == "Y" {
         {
@@ -205,6 +216,13 @@ fn make_tray() -> hbb_common::ResultType<()> {
 
         }
 
+        #[cfg(all(windows, feature = "personal-lite"))]
+        if PERSONAL_TRAY_HIDDEN.swap(false, Ordering::AcqRel) {
+            if let Some(tray) = _tray_icon.lock().unwrap().as_ref() {
+                allow_err!(tray.set_visible(false));
+            }
+        }
+
         if let Ok(event) = menu_channel.try_recv() {
             if let Some(quit_i) = &quit_i {
                 if event.id == quit_i.id() {
@@ -255,7 +273,10 @@ fn make_tray() -> hbb_common::ResultType<()> {
                     if button == tray_icon::MouseButton::Left
                         && button_state == tray_icon::MouseButtonState::Up
                     {
-                        if last_click.elapsed() < std::time::Duration::from_secs(1) {
+                        // Showing the personal window twice does no harm, ignoring a click does.
+                        if !cfg!(feature = "personal-lite")
+                            && last_click.elapsed() < std::time::Duration::from_secs(1)
+                        {
                             return;
                         }
                         open_func();

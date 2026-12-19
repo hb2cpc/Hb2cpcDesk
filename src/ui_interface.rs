@@ -634,7 +634,20 @@ pub fn recent_sessions_updated() -> bool {
     }
 }
 
-pub fn new_remote(id: String, remote_type: String, force_relay: bool) {
+/// Connecting again to a peer whose session is still open shows that session. One left without a
+/// window cannot be shown or closed by the user, so it is ended and `false` lets a new one start.
+fn keep_session(_child: &mut std::process::Child) -> bool {
+    #[cfg(all(windows, feature = "personal-lite"))]
+    if !crate::platform::windows::show_session_windows(_child) {
+        log::warn!("Session process {} has no window, replacing it", _child.id());
+        allow_err!(_child.kill());
+        allow_err!(_child.wait());
+        return false;
+    }
+    true
+}
+
+pub fn new_remote(id: String, remote_type: String, force_relay: bool) -> std::io::Result<()> {
     let mut lock = CHILDREN.lock().unwrap();
     let mut args = vec![format!("--{}", remote_type), id.clone()];
     if force_relay {
@@ -651,17 +664,21 @@ pub fn new_remote(id: String, remote_type: String, force_relay: bool) {
                 std::thread::sleep(std::time::Duration::from_millis(30));
                 c.try_wait().ok();
                 lock.1.remove(&key);
+            } else if keep_session(c) {
+                return Ok(());
             } else {
-                return;
+                lock.1.remove(&key);
             }
         }
     }
     match crate::run_me(args) {
         Ok(child) => {
             lock.1.insert(key, child);
+            Ok(())
         }
         Err(err) => {
             log::error!("Failed to spawn remote: {}", err);
+            Err(err)
         }
     }
 }
@@ -674,7 +691,7 @@ pub fn new_remote_with_password(
     remote_type: String,
     force_relay: bool,
     password: String,
-) {
+) -> std::io::Result<()> {
     let mut lock = CHILDREN.lock().unwrap();
     let mut args = vec![format!("--{}", remote_type), id.clone(), password];
     if force_relay {
@@ -684,16 +701,20 @@ pub fn new_remote_with_password(
     if let Some(c) = lock.1.get_mut(&key) {
         if let Ok(Some(_)) = c.try_wait() {
             lock.1.remove(&key);
+        } else if keep_session(c) {
+            return Ok(());
         } else {
-            return;
+            lock.1.remove(&key);
         }
     }
     match crate::run_me(args) {
         Ok(child) => {
             lock.1.insert(key, child);
+            Ok(())
         }
         Err(err) => {
             log::error!("Failed to spawn remote: {}", err);
+            Err(err)
         }
     }
 }

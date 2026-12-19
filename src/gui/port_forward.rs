@@ -51,13 +51,14 @@ impl PortForward {
         }
     }
 
-    fn add(&mut self, cx: &mut Context<Self>) {
+    fn add(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let number = |input: &Entity<InputState>, cx: &Context<Self>| {
-            input.read(cx).value().trim().parse::<i32>().unwrap_or(0)
+            input.read(cx).value().trim().parse::<u16>().map_or(0, i32::from)
         };
         let port = number(&self.port, cx);
         let remote_port = number(&self.remote_port, cx);
         if port <= 0 || remote_port <= 0 {
+            super::dialogs::message(window, cx, &translate("TCP tunneling"), "本地端口和远程端口都要填写 1 到 65535 之间的数字");
             return;
         }
         let host = self.host.read(cx).value().trim().to_owned();
@@ -121,7 +122,7 @@ impl Render for PortForward {
                                 .primary()
                                 .small()
                                 .label(translate("Add"))
-                                .on_click(cx.listener(|this, _, _, cx| this.add(cx))),
+                                .on_click(cx.listener(|this, _, window, cx| this.add(window, cx))),
                         ),
                     ),
             );

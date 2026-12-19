@@ -2639,6 +2639,32 @@ pub fn run_cmds_privileged(cmds: &str) -> bool {
     crate::platform::gtk_sudo::run(vec![cmds]).is_ok()
 }
 
+/// Installs the downloaded DEB over this version, after the password dialog, and starts the new
+/// version. The caller exits on success.
+#[cfg(feature = "personal-lite")]
+pub fn install_personal_update(package: &[u8]) -> ResultType<()> {
+    use std::io::Write;
+
+    let deb = std::env::temp_dir().join(format!(
+        "hb2cpcdesk-{:016x}.deb",
+        hbb_common::rand::random::<u64>()
+    ));
+    let written = std::fs::File::create_new(&deb).and_then(|mut file| file.write_all(package));
+    // dpkg's scripts stop the running service and start the new one.
+    let installed = written.is_ok()
+        && run_cmds_privileged(&format!("dpkg -i {}", shell_quote(&deb.to_string_lossy())));
+    if let Err(err) = std::fs::remove_file(&deb) {
+        log::warn!("Cannot remove the downloaded package: {err}");
+    }
+    written?;
+    if !installed {
+        bail!("the package was not installed");
+    }
+    // `current_exe()` now names the deleted old file.
+    Command::new("/usr/bin/rustdesk").spawn()?;
+    Ok(())
+}
+
 /// Spawn the current executable after a delay.
 ///
 /// # Security

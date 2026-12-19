@@ -48,11 +48,18 @@ Rust、Git、CMake 和 Visual Studio 2022 C++ 生成工具沿用本机安装。`
    `personal-lite,hwcodec`，并编译 `dylib_virtual_display.dll`；
 3. 把主程序（改名为 `Hb2cpcDesk.exe`）、虚拟显示器 DLL、驱动和 `LICENCE` 放进暂存目录，用
    `libs/portable/generate.py` 以 brotli（quality 11，16 MiB 窗口）压缩成 `data.bin`；
-4. 编译单文件启动器 `rustdesk-portable-packer`，把 `data.bin` 嵌入其中；
+4. 以 `personal-setup` 特性编译启动器 `rustdesk-portable-packer`，把 `data.bin` 嵌入其中，得到安装包；
+   加 `-Portable` 时再以 `personal-lite` 特性编译一次，同时得到单文件版；
 5. 用 `check-personal-package.py` 逐个解压核对内嵌文件与暂存目录一致；
-6. 校验通过后替换 `build/personal/Hb2cpcDesk.exe`，删除时间戳暂存目录。构建失败时保留上一版。
+6. 校验通过后放进 `build/personal/`，删除以前构建的安装包、单文件版和时间戳暂存目录。构建失败时保留上一版。
 
-`-StageOnly` 只生成暂存目录里的 EXE，不替换正式产物，常规交付不使用。
+| 产物 | 命令 |
+| --- | --- |
+| `Hb2cpcDesk-win-x64-<版本>-setup.exe` 安装包 | `.\build-personal-lite.ps1` |
+| `Hb2cpcDesk-win-x64-<版本>-portable.exe` 单文件版 | `.\build-personal-lite.ps1 -Portable`（连同安装包） |
+| `Hb2cpcDesk-linux-x64-<版本>.deb` | `build-personal-linux.sh`，见下文 |
+
+版本取自 `res/personal/version.txt`。`-StageOnly` 只生成暂存目录里的包，不替换正式产物，常规交付不使用。
 
 在 PowerShell 5.1 里调用脚本时不要加 `2>&1` 或 `*>` 重定向：cargo 写到 stderr 的警告会被
 转成错误记录，触发脚本的 `$ErrorActionPreference = 'Stop'`。需要保存日志时用
@@ -84,21 +91,41 @@ wsl -d Ubuntu-22.04 -- bash /mnt/f/Projects/Hb2cpcDesk/build-personal-linux.sh
   `build.py --package <目录> --drm`，包名 `rustdesk-unattended-wayland`，会替换同名包或官方
   `rustdesk` 包；随后把桌面项名称改为 Hb2cpcDesk、换成个人版图标，以 root 属主重新打包。
 - 版本号带 `+hb2cpc.<时间>` 后缀，重复安装时 apt 按升级处理。
-- 产物为 `build/personal/Hb2cpcDesk-linux-x64.deb`，新包校验通过后才替换上一版。
-- 安装：`sudo apt install ./Hb2cpcDesk-linux-x64.deb`，已有的 ID、服务器设置和密码保留；安装后
+- 产物为 `build/personal/Hb2cpcDesk-linux-x64-<版本>.deb`，新包校验通过后才替换上一版。
+- 安装：`sudo apt install ./Hb2cpcDesk-linux-x64-<版本>.deb`，已有的 ID、服务器设置和密码保留；安装后
   由 systemd 的 `rustdesk.service` 开机启动。
 
-常规交付只构建 Windows EXE，Linux deb 仅在需要时构建。
+常规交付只构建 Windows 安装包，Linux deb 仅在需要时构建。
 
 ## 运行（Windows）
 
+### 安装包
+
+安装包把程序装到 `C:\Program Files\Hb2cpcDesk`，位置固定。它把内嵌文件解包到临时目录，
+以 `--setup` 打开安装窗口（`src/gui/installer.rs`，用 GPUI 绘制，跟随深浅色），结束后删除临时目录。
+点「安装」后弹一次 UAC，提权的部分在 `src/platform/windows/personal_install.rs`：
+
+- 先复制到 `Hb2cpcDesk.new`，再停止服务和正在运行的程序，整个文件夹改名替换；替换失败时恢复旧版。
+- 在公共桌面和开始菜单创建「Hb2cpcDesk」快捷方式，并登记到系统的「已安装的应用」。
+- 安装并启动后台服务，首次打开时不再弹 UAC。已有服务改为指向安装目录。已正式安装另一套 RustDesk 时
+  不处理服务。
+- 删除单文件版解包的 `%LOCALAPPDATA%\Hb2cpcDesk`。已安装的程序直接运行，不再解包。
+
+在「已安装的应用」里卸载会打开同样风格的窗口（`--setup-uninstall`，先把自己复制到临时目录），移除服务、
+开机自启项、快捷方式、虚拟显示器驱动和程序文件，保留 ID、密码和设置（`%APPDATA%\RustDesk`）。临时副本
+在下次重启时删除。
+
+电脑上已安装时，双击单文件 EXE 会转为打开已安装的程序，因为后台服务只接受同一路径的界面。要试用新构建，
+请运行新的安装包。单文件 EXE 仍用于免安装运行和 Windows PE。
+
 ### 单文件与解包
 
-`Hb2cpcDesk.exe` 是唯一分发文件。启动器把内嵌文件解包到
+启动器把内嵌文件解包到
 `%LOCALAPPDATA%\Hb2cpcDesk\`，按 MD5 跳过未变化的文件，再启动其中的 `Hb2cpcDesk.exe`。
 配置沿用 RustDesk 的用户配置位置，不保存在 EXE 旁边。
 
-若旧版本仍在运行，解包目录中的程序被占用，新 EXE 会继续启动旧版本；更新前先从托盘退出。
+若旧版本仍在运行，解包目录中的程序被占用，手动打开新 EXE 会继续启动旧版本；手动替换前先从托盘退出。
+程序内更新会用 `--after-update` 启动新 EXE：它最多等待 30 秒，旧程序退出后才解包。
 
 ### 无人值守服务
 
@@ -113,9 +140,14 @@ wsl -d Ubuntu-22.04 -- bash /mnt/f/Projects/Hb2cpcDesk/build-personal-linux.sh
 - 安装时用 `sc sdset` 给交互用户（IU）加了「启动」权限：再次打开程序时界面直接启动服务，不弹
   UAC；普通用户不能停止、修改或删除服务。服务无法启动时（例如旧版本装的服务缺少该权限）会再
   弹一次 UAC，原地修复。
+- 服务每次启动时用 `sc failure` 登记恢复动作：意外退出后 5 秒由 Windows 重新启动，一小时内第三次起
+  间隔 30 秒。`--server` 退出则由服务立即拉起。Linux 由 systemd 的 `Restart=always` 负责。
+- 崩溃原因追加到日志目录的 `panic.log`（服务端在
+  `C:\Windows\ServiceProfiles\LocalService\AppData\Roaming\RustDesk\log`，界面在
+  `%APPDATA%\RustDesk\log`），超过 1 MB 时重新开始。
 - 托盘「退出」通过 IPC 请服务自己执行 `sc config start= demand` 和 `sc stop`，退出后没有进程在
   运行，开机也不会启动；服务保持注册，下次打开程序时恢复为自动启动。
-- 「设置 → 卸载服务」删除开机自启项并请服务删除自身，失败时弹 UAC 执行 `sc stop` / `sc delete`，
+- 「设置 → 卸载服务」（目前隐藏，见 `src/gui/settings.rs` 的 `SHOW_UNINSTALL_SERVICE`）删除开机自启项并请服务删除自身，失败时弹 UAC 执行 `sc stop` / `sc delete`，
   然后退出程序。也可在管理员命令行执行 `sc stop RustDesk` 与 `sc delete RustDesk`。
 - 机器上已正式安装另一套 RustDesk（有官方安装程序写的卸载项）时不安装服务，避免冲突。
 - 关闭原版的 `pre-elevate-service`：没有服务时以普通权限运行，需要操作管理员窗口时由被控端
@@ -139,7 +171,7 @@ wsl -d Ubuntu-22.04 -- bash /mnt/f/Projects/Hb2cpcDesk/build-personal-linux.sh
 
 旧版解包在 `%LOCALAPPDATA%\rustdesk-personal-lite`。从那里升级且已启用无人值守时，从托盘退出
 旧实例后手动打开新版，同意提权后程序会把服务登记的路径改为新目录并重启服务；登录自启会等到
-手动完成这次升级。签名更新下载的新版本也通过同一机制在下次手动启动时接管服务。
+手动完成这次升级。程序内更新沿用同一解包目录，服务登记的路径不变，无需再次提权。
 
 ### Windows PE
 
@@ -210,8 +242,8 @@ TCP 隧道只放行一种目标：被控端自己的 RDP 端口。Windows 读取
 
 ## 已知限制
 
-- 服务运行的 EXE 在用户可写的 `%LOCALAPPDATA%\Hb2cpcDesk` 下（IPC 要求界面和服务同一路径），
-  同一用户下的其他程序理论上可替换它来获得 SYSTEM 权限。
+- 使用单文件 EXE 时，服务运行的 EXE 在用户可写的 `%LOCALAPPDATA%\Hb2cpcDesk` 下（IPC 要求界面和服务同一路径），
+  同一用户下的其他程序理论上可替换它来获得 SYSTEM 权限。用安装包安装的没有这个问题。
 - 所有分发出去的电脑共用预设固定密码，公开分发前应逐台修改。
 - 不自动卸载已有的 RustDesk 或停止其系统服务；同一台电脑不要同时运行两套。
 - 只支持 x64；Windows 7 兼容性未验证。

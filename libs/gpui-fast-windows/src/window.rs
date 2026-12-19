@@ -637,6 +637,10 @@ impl WindowsWindow {
         // `SW_SHOWNOACTIVATE` would restore a maximized window.
         let show = if params.show && !params.focus {
             SW_SHOWNA
+        } else if matches!(params.window_bounds, WindowBounds::Maximized(_)) {
+            // In a process started from a shortcut, Windows replaces the first `SW_SHOW`
+            // with the shortcut's "normal window".
+            SW_SHOWMAXIMIZED
         } else {
             SW_SHOW
         };

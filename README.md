@@ -16,7 +16,7 @@ Hb2cpcDesk 是一个个人用的远程桌面客户端，从 [RustDesk](https://g
 | --- | --- | --- |
 | 支持平台 | Windows、macOS、Linux、Android、iOS、Web | 仅 Windows x64、Linux x64 |
 | 界面 | Flutter（旧版为 Sciter） | GPUI 原生绘制，删除了 Flutter 与 Sciter |
-| Windows 分发 | 安装包 / 便携版，附带多个运行库文件 | 单文件 EXE，首次运行解包到 `%LOCALAPPDATA%\Hb2cpcDesk` |
+| Windows 分发 | 安装包 / 便携版，附带多个运行库文件 | 安装包（装到 `Program Files`）或单文件 EXE（首次运行解包到 `%LOCALAPPDATA%\Hb2cpcDesk`） |
 | 服务器 | 默认公共服务器，需手动改为自建 | 内置自建服务器地址与公钥，已保存的设置优先 |
 | 被控端后台服务 | 安装程序注册系统服务 | 便携运行，首次打开时询问一次 UAC 安装 SYSTEM 服务 |
 | 账号与地址簿 | 支持账号登录、地址簿、设备组 | 关闭；只保留本地最近会话、收藏和备注 |
@@ -43,11 +43,13 @@ Hb2cpcDesk 是一个个人用的远程桌面客户端，从 [RustDesk](https://g
 
 ### 无人值守与部署（Windows）
 
-- **单文件便携**：一个 `Hb2cpcDesk.exe` 内含主程序、虚拟显示器驱动等全部文件，用 brotli
+- **安装包**：`Hb2cpcDesk-win-x64-<版本>-setup.exe` 一键装到 `C:\Program Files\Hb2cpcDesk`，创建桌面和开始菜单快捷方式，可在
+  系统设置中卸载。
+- **单文件便携**：一个 `Hb2cpcDesk-win-x64-<版本>-portable.exe` 内含主程序、虚拟显示器驱动等全部文件，用 brotli
   压缩打包；启动时校验并按需解包。
 - **一次授权，长期可控**：新电脑第一次打开时询问一次 UAC，安装 SYSTEM 后台服务。之后重启、
   锁屏、登录界面和 UAC 画面都能被远程控制，再次打开程序也不会弹 UAC。普通用户只能启动该服务，
-  不能停止或删除。托盘「退出」会停止服务，「设置 → 卸载服务」可彻底移除。
+  不能停止或删除。托盘「退出」会停止服务，卸载程序会彻底移除它。
 - **开机自启**：默认开启，登录后隐藏在托盘，不弹 UAC，避免无人值守电脑卡在提权窗口。
 - **Windows PE**：在 PE 环境下自动显示原生的被控窗口（ID、密码、连接状态），使用 GDI 截屏和
   软件编解码；普通 Windows 上可用 `--pe` 预览。
@@ -77,8 +79,8 @@ Hb2cpcDesk 是一个个人用的远程桌面客户端，从 [RustDesk](https://g
 ### 签名自更新
 
 「设置 → 关于 → 更新日志」可查看各版本的改进。「检查更新」从自己的 HTTPS 站点获取 `latest.json`，验证 Ed25519 签名、
-文件大小和 SHA-256 后才保存安装包；启动时每 24 小时最多自动检查一次。客户端不会自动执行
-下载的文件。发布流程见 [docs/personal-updates.md](docs/personal-updates.md)。
+文件大小和 SHA-256；每 24 小时最多自动检查一次。发现新版本时弹出提示，同意后自动下载、
+替换旧版并重新打开（Linux 需输入密码）。发布流程见 [docs/personal-updates.md](docs/personal-updates.md)。
 
 ### 精简与体积
 
@@ -107,17 +109,17 @@ Hb2cpcDesk 是一个个人用的远程桌面客户端，从 [RustDesk](https://g
   同一台电脑不要同时运行另一套 RustDesk。
 - 个人版内置一个所有电脑共用的预设固定密码，便于自用设备之间连接。**知道 ID 的人即可连接，
   对外分发前请在每台电脑的「设置 → 安全 → 固定密码」中修改。**
-- 已知限制：后台服务运行的是解包到用户目录下的 EXE（IPC 要求界面和服务使用同一路径），
+- 已知限制：使用单文件 EXE 时，后台服务运行的是解包到用户目录下的 EXE（IPC 要求界面和服务使用同一路径），
   同一用户下的其他程序理论上可以替换它。
 
 ## 构建
 
 - Windows：在仓库根目录运行 `.\build-personal-lite.ps1`（或双击 `build-personal.cmd`），
-  产物为 `build/personal/Hb2cpcDesk.exe`。需要 Rust、Visual Studio 2022 C++、LLVM、
-  vcpkg（`x64-windows-static`）和装有 Brotli 的 Python。
+  产物为 `build/personal/Hb2cpcDesk-win-x64-<版本>-setup.exe`；加 `-Portable` 同时生成单文件版。需要 Rust、
+  Visual Studio 2022 C++、LLVM、vcpkg（`x64-windows-static`）和装有 Brotli 的 Python。
 - Linux：在 WSL Ubuntu 22.04 中运行
   `wsl -d Ubuntu-22.04 -- bash /mnt/f/Projects/Hb2cpcDesk/build-personal-linux.sh`，
-  产物为 `build/personal/Hb2cpcDesk-linux-x64.deb`，安装用 `sudo apt install ./Hb2cpcDesk-linux-x64.deb`。
+  产物为 `build/personal/Hb2cpcDesk-linux-x64-<版本>.deb`，用 `sudo apt install ./<文件名>` 安装。
 
 环境准备和历史记录见 [docs/personal-build.md](docs/personal-build.md)，服务器域名与更新发布见
 [docs/personal-updates.md](docs/personal-updates.md)。

@@ -164,12 +164,7 @@ impl MainWindow {
         let mut changed = status != self.status || passwords != self.passwords;
         self.status = status;
         self.passwords = passwords;
-        if self.update_busy() {
-            self.update = crate::personal::update::handle("status")
-                .parse()
-                .unwrap_or_default();
-            changed = true;
-        }
+        changed |= self.poll_update(window, cx);
         let dark = is_dark();
         if dark != self.dark {
             self.set_dark(dark, window, cx);
@@ -185,6 +180,34 @@ impl MainWindow {
         }
     }
 
+    /// Also runs the daily check, for a window that stays open or in the tray for days.
+    fn poll_update(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let before = self.update["update"]["state"].take();
+        self.update = crate::personal::update::handle("startup")
+            .parse()
+            .unwrap_or_default();
+        let info = &self.update["update"];
+        match (before.as_str(), info["state"].as_str()) {
+            (before, after) if before == after => return false,
+            (_, Some("available")) => {
+                let release = info["release"].clone();
+                cx.defer_in(window, move |_, window, cx| {
+                    super::reveal_window(window);
+                    super::dialogs::update_available(window, cx, &release)
+                });
+            }
+            // "available" too: a quick failure can fall between two polls.
+            (Some("available" | "downloading" | "installing"), Some("error")) => {
+                let text = info["message"].as_str().unwrap_or_default().to_owned();
+                cx.defer_in(window, move |_, window, cx| {
+                    super::dialogs::message(window, cx, "更新未完成", &text)
+                });
+            }
+            _ => {}
+        }
+        true
+    }
+
     pub fn set_dark(&mut self, dark: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.dark = dark;
         apply_theme(dark, Some(window), cx);
@@ -196,7 +219,7 @@ impl MainWindow {
     pub fn update_busy(&self) -> bool {
         matches!(
             self.update["update"]["state"].as_str(),
-            Some("checking" | "downloading")
+            Some("checking" | "downloading" | "installing")
         )
     }
 
@@ -292,6 +315,7 @@ impl MainWindow {
         let shown = format_id(&id);
         self.remote_id.update(cx, |s, cx| s.set_value(shown, window, cx));
         if id.is_empty() {
+            self.remote_id.update(cx, |s, cx| s.focus(window, cx));
             return;
         }
         let target = ui::handle_relay_id(&id).to_owned();
@@ -301,10 +325,13 @@ impl MainWindow {
             return;
         }
         LocalConfig::set_remote_id(&target);
-        if password.is_empty() {
-            ui::new_remote(target, kind.to_owned(), force_relay);
+        let started = if password.is_empty() {
+            ui::new_remote(target, kind.to_owned(), force_relay)
         } else {
-            ui::new_remote_with_password(target, kind.to_owned(), force_relay, password.to_owned());
+            ui::new_remote_with_password(target, kind.to_owned(), force_relay, password.to_owned())
+        };
+        if let Err(err) = started {
+            super::dialogs::message(window, cx, "错误", &format!("无法启动远控窗口：{err}"));
         }
     }
 
@@ -312,10 +339,15 @@ impl MainWindow {
         let p = self.palette();
         let s = self.surfaces();
         let settings = self.page == Page::Settings;
-        let update_label = self.update["update"]["release"]["version"]
-            .as_str()
-            .filter(|_| self.update["update"]["state"] == "available")
-            .map(|v| format!("设置 · 发现新版本 {v}"));
+        let info = &self.update["update"];
+        let update_label = match info["state"].as_str() {
+            Some("available") => info["release"]["version"]
+                .as_str()
+                .map(|v| format!("设置 · 发现新版本 {v}")),
+            Some("downloading") => Some("设置 · 正在下载新版本…".to_owned()),
+            Some("installing") => Some("设置 · 正在安装新版本…".to_owned()),
+            _ => None,
+        };
         // The title bar is a drag area: on Windows a press there starts a window move and the
         // button never sees its click, unless the control occludes the area beneath it.
         let left = if settings {

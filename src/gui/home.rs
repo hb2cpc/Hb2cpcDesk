@@ -191,6 +191,8 @@ impl MainWindow {
                         let (id, pw) = parse_connect_text(&text);
                         if !id.is_empty() {
                             this.set_remote(&id, &pw, window, cx);
+                        } else {
+                            super::dialogs::message(window, cx, "粘贴", "剪贴板里没有可用的 ID 或 IP");
                         }
                     }))
                     .into_any_element(),
@@ -294,8 +296,10 @@ fn password_menu(menu: PopupMenu, main: WeakEntity<MainWindow>) -> PopupMenu {
                 .item(
                     PopupMenuItem::new(translate("Clear permanent password"))
                         .disabled(!has_local)
-                        .on_click(move |_, _, cx| {
-                            let _ = ui::set_permanent_password_with_result(String::new());
+                        .on_click(move |_, window, cx| {
+                            if !ui::set_permanent_password_with_result(String::new()) {
+                                super::dialogs::message(window, cx, &translate("Clear permanent password"), super::dialogs::PASSWORD_NOT_SAVED);
+                            }
                             clear(cx);
                         }),
                 );

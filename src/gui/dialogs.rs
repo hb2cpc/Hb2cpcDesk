@@ -18,6 +18,8 @@ use ui_gpui::gpui_kit::{
 use super::{icons, main_window::MainWindow, path_icon, smooth_scroll::SmoothScroll, translate};
 use crate::ui_interface as ui;
 
+pub(crate) const PASSWORD_NOT_SAVED: &str = "没有保存成功：后台服务没有响应。请稍后重试。";
+
 type OnOk = Rc<dyn Fn(&mut Window, &mut App) -> bool>;
 
 fn footer(ok_label: &str, cancel: bool, on_ok: OnOk) -> impl IntoElement {
@@ -57,7 +59,7 @@ fn error_line(error: &Rc<RefCell<String>>, cx: &App) -> impl IntoElement {
 fn field(label: &str, input: &Entity<InputState>) -> impl IntoElement {
     h_flex()
         .gap_3()
-        .child(div().w(px(96.)).flex_shrink_0().child(label.to_owned()))
+        .child(div().w(px(32.)).flex_shrink_0().child(label.to_owned()))
         .child(div().flex_1().child(Input::new(input)))
 }
 
@@ -73,6 +75,39 @@ pub(crate) fn message(window: &mut Window, cx: &mut App, title: &str, text: &str
     });
 }
 
+/// Asks before downloading and installing the version `release` describes.
+pub(crate) fn update_available(window: &mut Window, cx: &mut App, release: &serde_json::Value) {
+    let version = release["version"].as_str().unwrap_or_default().to_owned();
+    let notes = release["notes"].as_str().unwrap_or_default().to_owned();
+    let size = release["size"].as_f64().unwrap_or_default() / 1_048_576.;
+    // The main window's next poll shows the progress.
+    let on_ok: OnOk = Rc::new(|_, _| {
+        crate::personal::update::handle("install");
+        true
+    });
+    window.open_dialog(cx, move |dialog, _, cx| {
+        let dialog = dialog.text_size(px(14.));
+        dialog
+            .title(format!("发现新版本 {version}"))
+            .w(px(440.))
+            .child(
+                v_flex()
+                    .gap_3()
+                    .py_2()
+                    .child(notes.clone())
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .text_color(cx.theme().muted_foreground)
+                            .child(format!(
+                                "将下载 {size:.1} MB 并自动安装，完成后重新打开程序。安装时会断开正在进行的远程连接。"
+                            )),
+                    ),
+            )
+            .footer(footer("立即更新", true, on_ok.clone()))
+    });
+}
+
 /// "更新日志" of the About group. The text uses only `## `, `### `, `- ` and plain lines.
 pub(crate) fn changelog(window: &mut Window, cx: &mut App) {
     let body = cx.new(|_| Changelog::default());
@@ -80,7 +115,7 @@ pub(crate) fn changelog(window: &mut Window, cx: &mut App) {
         let dialog = dialog.text_size(px(14.));
         dialog
             .title("更新日志")
-            .w(px(560.))
+            .w(px(420.))
             .child(body.clone())
             .footer(footer(&translate("OK"), false, Rc::new(|_, _| true)))
     });
@@ -130,12 +165,11 @@ impl Render for Changelog {
         // Reaches over the dialog's 16px padding, so the scrollbar sits at its edge.
         div()
             .relative()
-            .h(height)
             .mr(px(-16.))
             .child(
                 div()
                     .id("changelog-scroll")
-                    .size_full()
+                    .max_h(height)
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .child(v_flex().gap_1p5().py_2().pr_4().children(lines)),
@@ -431,8 +465,9 @@ pub(crate) fn permanent_password(window: &mut Window, cx: &mut App, main: WeakEn
                 translate("Too short, at least 6 characters.")
             } else if p0 != p1 {
                 translate("The confirmation is not identical.")
+            } else if !ui::set_permanent_password_with_result(p0) {
+                PASSWORD_NOT_SAVED.to_owned()
             } else {
-                let _ = ui::set_permanent_password_with_result(p0);
                 main.update(cx, |_, cx| cx.notify()).ok();
                 return true;
             };
@@ -445,17 +480,17 @@ pub(crate) fn permanent_password(window: &mut Window, cx: &mut App, main: WeakEn
         let dialog = dialog.text_size(px(14.));
         dialog
             .title(translate("Set permanent password"))
-            .w(px(440.))
+            .w(px(320.))
             .child(
                 v_flex()
                     .gap_3()
-                    .py_2()
+                    .pt_2()
                     .child(field(&translate("Password"), &password))
                     .child(field(&translate("Confirmation"), &confirmation))
                     .when_some(tip.clone(), |this, tip| {
                         this.child(div().text_size(px(13.)).text_color(cx.theme().muted_foreground).child(tip))
                     })
-                    .child(error_line(&error, cx)),
+                    .when(!error.borrow().is_empty(), |this| this.child(error_line(&error, cx))),
             )
             .footer(footer(&translate("OK"), true, on_ok.clone()))
     });

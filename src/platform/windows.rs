@@ -101,7 +101,11 @@ mod installer_handoff;
 mod installer_shell;
 mod msi_registry;
 #[cfg(feature = "personal-lite")]
+mod personal_install;
+#[cfg(feature = "personal-lite")]
 mod personal_service_upgrade;
+#[cfg(feature = "personal-lite")]
+mod personal_update;
 pub(crate) use acl::current_process_user_sid_string;
 pub use acl::{
     set_path_permission, set_path_permission_for_portable_service_shmem_dir,
@@ -109,6 +113,10 @@ pub use acl::{
     validate_path_for_portable_service_shmem_dir,
 };
 use installer_handoff::run_cmds;
+#[cfg(feature = "personal-lite")]
+pub use personal_install::*;
+#[cfg(feature = "personal-lite")]
+pub use personal_update::install_personal_update;
 use installer_shell::{
     embedded_shortcut_commands, embedded_tray_shortcut_commands, escape_nested_cmd_ampersands,
     shortcut_bytes, validate_install_value,
@@ -551,6 +559,10 @@ define_windows_service!(ffi_service_main, service_main);
 fn service_main(arguments: Vec<OsString>) {
     if let Err(e) = run_service(arguments) {
         log::error!("run_service failed: {}", e);
+        // Windows still counts the service as running here, with nothing left to watch `--server`.
+        // Ending the process makes it a failure that `personal_service_restart_on_failure` covers.
+        #[cfg(feature = "personal-lite")]
+        std::process::exit(1);
     }
 }
 
@@ -1275,8 +1287,9 @@ pub fn sync_personal_autostart() {
     use hbb_common::config::LocalConfig;
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
 
-    let Some(launcher) = std::env::var_os("RUSTDESK_PERSONAL_LAUNCHER")
-        .map(std::path::PathBuf::from)
+    let Some(launcher) = personal_installed_exe()
+        .filter(|_| is_personal_installed_copy())
+        .or_else(|| std::env::var_os("RUSTDESK_PERSONAL_LAUNCHER").map(PathBuf::from))
         .filter(|path| path.is_file())
     else {
         return;
@@ -1560,6 +1573,27 @@ pub fn personal_service_restore_auto_start() {
         .args(&["config", &crate::get_app_name(), "start=", "auto"])
         .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
         .status());
+}
+
+// Run by the service itself on start, so that installed services get it too: Windows starts the
+// service again if it ends without being stopped. Quitting stops it properly and is not affected.
+#[cfg(feature = "personal-lite")]
+pub fn personal_service_restart_on_failure() {
+    if !is_root() || !personal_service_installed() {
+        return;
+    }
+    // Beside the start, which Windows gives 30 seconds.
+    std::thread::spawn(|| {
+        let result = std::process::Command::new("sc")
+            .args(&["failure", &crate::get_app_name(), "reset=", "3600", "actions="])
+            .arg("restart/5000/restart/5000/restart/30000")
+            .creation_flags(winapi::um::winbase::CREATE_NO_WINDOW)
+            .status();
+        match result {
+            Ok(status) if status.success() => {}
+            other => log::error!("unattended: cannot set the restart on failure: {other:?}"),
+        }
+    });
 }
 
 #[cfg(feature = "personal-lite")]
@@ -2705,6 +2739,65 @@ pub(crate) fn notify_personal_lite_tray_ready() {
     }
 }
 
+/// For when there is no window of our own to show an error in.
+#[cfg(feature = "personal-lite")]
+pub fn show_personal_error(text: &str) {
+    let (text, title) = (wide_string(text), wide_string(crate::personal::APP_TITLE));
+    unsafe { MessageBoxW(null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONERROR) };
+}
+
+/// Brings the windows of a session process to the front, restoring minimized ones. `false` if it
+/// has none to show, unless it started moments ago and is still opening its window.
+#[cfg(feature = "personal-lite")]
+pub fn show_session_windows(session: &std::process::Child) -> bool {
+    use std::os::windows::io::AsRawHandle;
+    use winapi::um::processthreadsapi::GetProcessTimes;
+    const STARTING: Duration = Duration::from_secs(10);
+
+    struct Found {
+        process: u32,
+        windows: Vec<HWND>,
+    }
+    unsafe extern "system" fn find(window: HWND, found: LPARAM) -> BOOL {
+        let found = &mut *(found as *mut Found);
+        let mut process = 0;
+        GetWindowThreadProcessId(window, &mut process);
+        if process == found.process
+            && IsWindowVisible(window) != FALSE
+            && GetWindow(window, GW_OWNER).is_null()
+            && GetWindowTextLengthW(window) > 0
+        {
+            found.windows.push(window);
+        }
+        TRUE
+    }
+
+    let mut found = Found { process: session.id(), windows: Vec::new() };
+    unsafe { EnumWindows(Some(find), &mut found as *mut Found as LPARAM) };
+    // Topmost first, so the last one raised is the one that was on top.
+    for &window in found.windows.iter().rev() {
+        unsafe {
+            if IsIconic(window) != FALSE {
+                ShowWindowAsync(window, SW_RESTORE);
+            }
+            SetForegroundWindow(window);
+        }
+    }
+    if !found.windows.is_empty() {
+        return true;
+    }
+    let mut times: [FILETIME; 4] = unsafe { std::mem::zeroed() };
+    let [created, exited, kernel, user] = &mut times;
+    if unsafe { GetProcessTimes(session.as_raw_handle() as _, created, exited, kernel, user) } == FALSE {
+        return true;
+    }
+    // FILETIME counts 100 ns from 1601, SystemTime from 1970.
+    let created = (u64::from(created.dwHighDateTime) << 32 | u64::from(created.dwLowDateTime))
+        .saturating_sub(116_444_736_000_000_000);
+    let created = std::time::UNIX_EPOCH + Duration::from_nanos(created.saturating_mul(100));
+    created.elapsed().map_or(true, |age| age < STARTING)
+}
+
 #[cfg(feature = "personal-lite")]
 pub fn attach_personal_lite_window(window: HWND) {
     use std::sync::atomic::Ordering::Relaxed;
@@ -2849,7 +2942,10 @@ pub fn activate_running_personal_instance() -> bool {
         EnumWindows(Some(find), &mut window as *mut HWND as LPARAM);
         if !window.is_null() {
             ShowWindow(window, SW_SHOW);
-            ShowWindow(window, SW_RESTORE);
+            // SW_RESTORE would also shrink a maximized window.
+            if IsIconic(window) != FALSE {
+                ShowWindow(window, SW_RESTORE);
+            }
             SetForegroundWindow(window);
         }
         true
@@ -2879,7 +2975,16 @@ pub fn show_personal_main_window() -> bool {
         PERSONAL_LITE_HIDE_PENDING.store(false, Ordering::Relaxed);
         #[cfg(feature = "personal-lite")]
         SendMessageW(window, PERSONAL_LITE_SHOW_INSTANTLY, 0, 0);
-        ShowWindowAsync(window, SW_RESTORE);
+        // SW_RESTORE would also shrink a maximized window.
+        // The first SW_SHOW of a process that a shortcut started would do the same.
+        let command = if IsIconic(window) != FALSE {
+            SW_RESTORE
+        } else if IsZoomed(window) != FALSE {
+            SW_SHOWMAXIMIZED
+        } else {
+            SW_SHOW
+        };
+        ShowWindowAsync(window, command);
         SetForegroundWindow(window);
         true
     }
@@ -5252,6 +5357,22 @@ pub(super) fn get_pids_with_first_arg_by_wmic<S1: AsRef<str>, S2: AsRef<str>>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[cfg(feature = "personal-lite")]
+    fn a_session_without_a_window_does_not_block_connecting_again() {
+        let mut session = std::process::Command::new("ping")
+            .args(["-n", "60", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()
+            .unwrap();
+        let starting = show_session_windows(&session);
+        std::thread::sleep(Duration::from_secs(11));
+        let stuck = !show_session_windows(&session);
+        session.kill().unwrap();
+        assert!(starting && stuck);
+    }
 
     // Test-only reusable Win32 HANDLE RAII helper.
     // If a future non-test path needs the same pattern, move it out of this test module.

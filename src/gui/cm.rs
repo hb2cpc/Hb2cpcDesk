@@ -107,10 +107,10 @@ pub fn run_cm_window() {
         .run(move |cx| {
             gpui_kit::init(cx);
             let options = window_options(hidden, cx);
-            gpui_kit::open_window(options, cx, move |window, cx| {
+            let opening = gpui_kit::open_window(options, cx, move |window, cx| {
                 CmWindow::new(rx, hidden, window, cx)
-            })
-            .detach_and_log_err(cx);
+            });
+            super::quit_unless_opened(opening, false, cx);
         });
 }
 
@@ -385,9 +385,16 @@ impl CmWindow {
         if self.hidden {
             return;
         }
-        cx.spawn_in(window, async move |_, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             cx.background_executor().timer(delay).await;
-            cx.update(|window, _| window.minimize_window()).ok();
+            this.update_in(cx, |this, window, _| {
+                // Another peer may have asked for access meanwhile; minimizing would hide that.
+                let waiting = |c: &Conn| !c.client.authorized && !c.client.disconnected;
+                if !this.conns.iter().any(waiting) {
+                    window.minimize_window();
+                }
+            })
+            .ok();
         })
         .detach();
     }

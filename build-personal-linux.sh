@@ -64,8 +64,11 @@ cp res/personal/icon.png "$STAGE/usr/share/icons/hicolor/256x256/apps/rustdesk.p
 rm -f "$STAGE/usr/share/icons/hicolor/scalable/apps/rustdesk.svg"
 (cd "$STAGE" && find . -path ./DEBIAN -prune -o -type f -printf '%P\0' | xargs -0 md5sum > DEBIAN/md5sums)
 mkdir -p "$REPO/build/personal"
-OUT=$REPO/build/personal/Hb2cpcDesk-linux-x64.deb
-dpkg-deb --root-owner-group -b "$STAGE" "$OUTPUT_JOB/Hb2cpcDesk-linux-x64.deb"
-dpkg-deb --info "$OUTPUT_JOB/Hb2cpcDesk-linux-x64.deb" >/dev/null
-mv -fT -- "$OUTPUT_JOB/Hb2cpcDesk-linux-x64.deb" "$OUT"
+NAME=Hb2cpcDesk-linux-x64-$(tr -d '[:space:]' < res/personal/version.txt).deb
+OUT=$REPO/build/personal/$NAME
+dpkg-deb --root-owner-group -b "$STAGE" "$OUTPUT_JOB/$NAME"
+dpkg-deb --info "$OUTPUT_JOB/$NAME" >/dev/null
+mv -fT -- "$OUTPUT_JOB/$NAME" "$OUT"
+# An older package beside the new one is easily mistaken for it.
+find "$REPO/build/personal" -maxdepth 1 -type f -name 'Hb2cpcDesk-linux-x64*.deb' ! -name "$NAME" -delete
 echo "Linux deb: $OUT"

@@ -7,6 +7,8 @@ mod cursor_win;
 mod dialogs;
 mod file_transfer;
 mod home;
+#[cfg(windows)]
+mod installer;
 mod main_window;
 mod peers;
 mod port_forward;
@@ -16,6 +18,8 @@ mod settings;
 mod smooth_scroll;
 
 pub use cm::run_cm_window;
+#[cfg(windows)]
+pub use installer::run_installer_window;
 pub(crate) use session::GpuiSession;
 pub use session::run_session_window;
 
@@ -44,12 +48,45 @@ pub fn run_main_window() {
         .with_assets(gpui_kit::assets::Assets)
         .run(|cx| {
             gpui_kit::init(cx);
-            let options = window_options(cx);
-            gpui_kit::open_window(options, cx, |window, cx| {
-                main_window::MainWindow::new(window, cx)
+            let open = |cx: &mut App| {
+                let options = window_options(cx);
+                gpui_kit::open_window(options, cx, |window, cx| {
+                    main_window::MainWindow::new(window, cx)
+                })
+            };
+            let mut opening = open(cx);
+            // Without a window the tray icon and a second launch would do nothing. This process may
+            // also run the server, so it keeps trying instead of quitting.
+            cx.spawn(async move |cx| {
+                while let Err(err) = opening.await {
+                    hbb_common::throttled_log!(
+                        std::time::Duration::from_secs(60),
+                        error,
+                        "Could not open the main window: {err}"
+                    );
+                    cx.background_executor().timer(std::time::Duration::from_secs(5)).await;
+                    opening = cx.update(open);
+                }
             })
-            .detach_and_log_err(cx);
+            .detach();
         });
+}
+
+/// Ends a process whose only window could not be opened, so that it does not linger unseen.
+pub(crate) fn quit_unless_opened<T: 'static>(opening: Task<Result<T>>, tell_user: bool, cx: &mut App) {
+    cx.spawn(async move |cx| {
+        if let Err(err) = opening.await {
+            hbb_common::log::error!("Could not open the window: {err}");
+            #[cfg(windows)]
+            if tell_user {
+                crate::platform::windows::show_personal_error(&format!("窗口没有打开：{err}"));
+            }
+            #[cfg(not(windows))]
+            let _ = tell_user;
+            cx.update(|cx| cx.quit());
+        }
+    })
+    .detach();
 }
 
 fn window_options(cx: &mut App) -> WindowOptions {
@@ -76,17 +113,51 @@ fn window_options(cx: &mut App) -> WindowOptions {
         _ => WindowBounds::centered(None, size, cx),
     };
     #[cfg(windows)]
+    let (bounds, display_id) = match display_of(bounds.get_bounds(), cx) {
+        Some(display) => (bounds, Some(display)),
+        None => (WindowBounds::centered(None, size, cx), None),
+    };
+    #[cfg(not(windows))]
+    let display_id = None;
+    #[cfg(windows)]
     let show = !crate::platform::windows::is_personal_autostart_launch();
     #[cfg(not(windows))]
     let show = true;
     WindowOptions {
         window_bounds: Some(bounds),
+        display_id,
         window_min_size: Some(gpui::size(px(640.), px(420.))),
         show,
         focus: show,
         app_id: Some(APP_NAME.to_owned()),
         ..component::TitleBar::window_options()
     }
+}
+
+/// The display to reopen the window on, or `None` to open it at the default size. GPUI looks at the
+/// primary display only unless it is told another one, and replaces bounds that are not on it with
+/// `fallback`, nearly the whole screen. Earlier versions saved that size, so it does not count.
+#[cfg(windows)]
+pub(crate) fn display_of(saved: Bounds<Pixels>, cx: &App) -> Option<DisplayId> {
+    let displays = cx.displays();
+    let areas: Vec<_> = displays.iter().map(|display| display.bounds()).collect();
+    let fallback = cx.primary_display().map(|display| display.default_bounds().size);
+    saved_display(saved, &areas, fallback).map(|index| displays[index].id())
+}
+
+#[cfg(windows)]
+fn saved_display(
+    saved: Bounds<Pixels>,
+    displays: &[Bounds<Pixels>],
+    fallback: Option<Size<Pixels>>,
+) -> Option<usize> {
+    let same = |a: Pixels, b: Pixels| (f32::from(a) - f32::from(b)).abs() < 1.;
+    if fallback.is_some_and(|size| {
+        same(saved.size.width, size.width) && same(saved.size.height, size.height)
+    }) {
+        return None;
+    }
+    displays.iter().position(|display| display.contains(&saved.center()))
 }
 
 pub(crate) fn save_window_bounds(window: &Window) {
@@ -145,6 +216,20 @@ pub(crate) fn show_window(window: &mut Window) {
         unsafe {
             if IsWindowVisible(hwnd) == 0 {
                 ShowWindow(hwnd, SW_SHOW);
+            }
+        }
+    }
+    let _ = window;
+}
+
+/// Brings a window hidden in the tray back on screen without taking the focus.
+pub(crate) fn reveal_window(window: &Window) {
+    #[cfg(windows)]
+    if let Some(hwnd) = native_window(window) {
+        use winapi::um::winuser::{IsWindowVisible, ShowWindow, SW_SHOWNA};
+        unsafe {
+            if IsWindowVisible(hwnd) == 0 {
+                ShowWindow(hwnd, SW_SHOWNA);
             }
         }
     }
@@ -383,5 +468,19 @@ mod tests {
             parse_connect_text("192.168.1.5:21118"),
             ("192.168.1.5:21118".to_owned(), String::new())
         );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn the_main_window_reopens_on_its_display_or_at_the_default_size() {
+        use super::{point, px, saved_display, size, Bounds};
+        let bounds = |x, y, w, h| Bounds::new(point(px(x), px(y)), size(px(w), px(h)));
+        let (primary, second) = (bounds(0., 0., 1707., 1067.), bounds(1707., 0., 1707., 960.));
+        let both = [primary, second];
+        let fallback = Some(size(px(1536.), px(1067.)));
+        assert_eq!(saved_display(bounds(300., 200., 756., 454.), &both, fallback), Some(0));
+        assert_eq!(saved_display(bounds(2000., 200., 756., 454.), &both, fallback), Some(1));
+        assert_eq!(saved_display(bounds(2000., 200., 756., 454.), &[primary], fallback), None);
+        assert_eq!(saved_display(bounds(85.3, 0., 1536., 1066.7), &both, fallback), None);
     }
 }

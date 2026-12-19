@@ -145,6 +145,16 @@ pub fn core_main() -> Option<Vec<String>> {
         }
     }
     hbb_common::init_log(false, &log_name);
+    #[cfg(feature = "personal-lite")]
+    log_panics(config::Config::log_path().join("panic.log"), log_name);
+    #[cfg(all(windows, feature = "personal-lite"))]
+    if args
+        .first()
+        .is_some_and(|arg| crate::platform::windows::run_personal_setup_worker(arg))
+        || args.is_empty() && crate::platform::windows::hand_over_to_installed_personal()
+    {
+        return None;
+    }
     #[cfg(all(windows, feature = "personal-lite"))]
     if args.is_empty()
         && !no_server
@@ -347,7 +357,10 @@ pub fn core_main() -> Option<Vec<String>> {
         } else if args[0] == "--service" {
             log::info!("start --service");
             #[cfg(all(windows, feature = "personal-lite"))]
-            crate::platform::windows::personal_service_restore_auto_start();
+            {
+                crate::platform::windows::personal_service_restore_auto_start();
+                crate::platform::windows::personal_service_restart_on_failure();
+            }
             crate::start_os_service();
             return None;
         } else if args[0] == "--server" {
@@ -731,6 +744,32 @@ fn is_cli_setting_change_disabled() -> bool {
 }
 
 #[cfg(windows)]
+/// Release builds abort on a panic and leave no trace of it in the log. This has its own file, since
+/// the panicking thread may hold the logger's lock.
+#[cfg(feature = "personal-lite")]
+fn log_panics(path: std::path::PathBuf, process: String) {
+    const MAX_SIZE: u64 = 1024 * 1024;
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        let full = std::fs::metadata(&path).is_ok_and(|file| file.len() > MAX_SIZE);
+        let result = std::fs::OpenOptions::new()
+            .create(true)
+            .write(true)
+            .append(!full)
+            .truncate(full)
+            .open(&path)
+            .and_then(|mut file| {
+                let now = chrono::Local::now().format("%Y-%m-%d %H:%M:%S");
+                writeln!(file, "[{now}] {} '{process}' {info}", crate::VERSION)
+            });
+        if let Err(err) = result {
+            eprintln!("Cannot write {}: {err}", path.display());
+        }
+        default_hook(info);
+    }));
+}
+
 fn parse_silent_install_args(args: &[String]) -> (Option<bool>, bool) {
     let mut printer_override = None;
     let mut debug = false;
@@ -753,6 +792,20 @@ mod tests {
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| value.to_string()).collect()
+    }
+
+    #[test]
+    #[cfg(feature = "personal-lite")]
+    fn a_panic_leaves_its_reason_in_a_file() {
+        let path = std::env::temp_dir().join(format!("hb2cpc-panic-{}.log", std::process::id()));
+        log_panics(path.clone(), "server".to_owned());
+        let panicked = std::thread::spawn(|| panic!("the reason")).join().is_err();
+        drop(std::panic::take_hook());
+        let content = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(panicked);
+        assert!(content.contains("'server'") && content.contains("the reason"), "{content}");
+        assert!(content.contains("core_main.rs"), "{content}");
     }
 
     #[test]

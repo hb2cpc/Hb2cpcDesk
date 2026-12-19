@@ -22,7 +22,7 @@ use ui_gpui::{
             menu::{DropdownMenu as _, PopupMenu, PopupMenuItem},
             slider::{Slider, SliderState},
             tooltip::Tooltip,
-            v_flex, ActiveTheme as _, Sizable as _, TitleBar, WindowExt as _,
+            v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, TitleBar, WindowExt as _,
         },
         prelude::FluentBuilder as _,
         *,
@@ -249,11 +249,22 @@ impl RemoteView {
 
     /// The window the session opens with: the last remote window's size, or a centered default
     /// that is fitted to the peer's screen once it is known.
-    pub fn window_bounds(cx: &mut App) -> WindowBounds {
-        match saved_bounds() {
-            Some((bounds, true)) => WindowBounds::Maximized(bounds),
-            Some((bounds, false)) => WindowBounds::Windowed(bounds),
-            None => WindowBounds::centered(None, size(px(960.), px(640.)), cx),
+    pub fn window_bounds(cx: &mut App) -> (WindowBounds, Option<DisplayId>) {
+        let centered = WindowBounds::centered(None, size(px(960.), px(640.)), cx);
+        let Some((bounds, maximized)) = saved_bounds() else {
+            return (centered, None);
+        };
+        #[cfg(windows)]
+        let (bounds, display) = match super::display_of(bounds, cx) {
+            Some(display) => (bounds, Some(display)),
+            None => (centered.get_bounds(), None),
+        };
+        #[cfg(not(windows))]
+        let display = None;
+        if maximized {
+            (WindowBounds::Maximized(bounds), display)
+        } else {
+            (WindowBounds::Windowed(bounds), display)
         }
     }
 
@@ -577,7 +588,8 @@ impl RemoteView {
             if !self.toolbar_peek && y <= 2. {
                 self.toolbar_peek = true;
                 cx.notify();
-            } else if self.toolbar_peek && y > TOOLBAR_H + 20. {
+            // An open toolbar menu reaches below the toolbar and would close with it.
+            } else if self.toolbar_peek && hovered && y > TOOLBAR_H + 20. {
                 self.toolbar_peek = false;
                 cx.notify();
             }
@@ -674,7 +686,7 @@ impl RemoteView {
 
     // ----- actions -----
 
-    fn open_files(&mut self, cx: &mut Context<Self>) {
+    fn open_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.perms.file {
             return;
         }
@@ -707,8 +719,10 @@ impl RemoteView {
         let session = self.session.clone();
         let hidden = !session.get_option("remote_show_hidden".into()).is_empty();
         let title = format!("传文件 · {}", self.session.get_id());
+        let display_id = window.display(cx).map(|display| display.id());
         let options = WindowOptions {
-            window_bounds: Some(WindowBounds::centered(None, size(px(960.), px(640.)), cx)),
+            window_bounds: Some(WindowBounds::centered(display_id, size(px(960.), px(640.)), cx)),
+            display_id,
             window_min_size: Some(size(px(480.), px(320.))),
             app_id: Some(super::APP_NAME.to_owned()),
             ..TitleBar::window_options()
@@ -1614,7 +1628,7 @@ impl RemoteView {
             .when(self.perms.file, |this| {
                 this.child(
                     tool("transfer", icons::FOLDER_UP, Some("传文件"))
-                        .on_click(cx.listener(|this, _, _, cx| this.open_files(cx))),
+                        .on_click(cx.listener(|this, _, window, cx| this.open_files(window, cx))),
                 )
             })
             .when(self.perms.recording && self.show_recording_button, |this| {
@@ -1679,12 +1693,15 @@ impl RemoteView {
                 .top_0()
                 .left_0()
                 .right_0()
+                // Covers the remote screen, so that a press here does not reach the peer.
+                .occlude()
                 .h(px(TOOLBAR_H))
-                .px_3()
+                .pl_3()
                 .bg(p.bg)
                 .border_b_1()
                 .border_color(p.border)
                 .child(content)
+                .child(self.render_fullscreen_controls(cx))
                 .into_any_element()
         } else {
             TitleBar::new()
@@ -1695,7 +1712,52 @@ impl RemoteView {
         }
     }
 
-    fn render_quality(&self) -> Option<impl IntoElement> {
+    /// The window buttons while the title bar, which has its own, is not shown. They need click
+    /// handlers: Windows has no caption buttons in a fullscreen window.
+    fn render_fullscreen_controls(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let (hover, danger, danger_fg) = (theme.secondary_hover, theme.danger, theme.danger_foreground);
+        let control = |id: &'static str, icon: IconName, tip: &'static str| {
+            div()
+                .id(id)
+                .w(px(TOOLBAR_H))
+                .h_full()
+                .flex_shrink_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .tooltip(move |window, cx| Tooltip::new(tip).build(window, cx))
+                .child(Icon::new(icon).small())
+        };
+        h_flex()
+            .h_full()
+            .flex_shrink_0()
+            .child(
+                control("fullscreen-minimize", IconName::WindowMinimize, "最小化")
+                    .hover(move |s| s.bg(hover))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.toolbar_peek = false;
+                        window.minimize_window();
+                        cx.notify();
+                    })),
+            )
+            .child(
+                control("fullscreen-restore", IconName::WindowRestore, "退出全屏")
+                    .hover(move |s| s.bg(hover))
+                    .on_click(|_, window, _| window.toggle_fullscreen()),
+            )
+            .child(
+                control("fullscreen-close", IconName::WindowClose, "关闭")
+                    .hover(move |s| s.bg(danger).text_color(danger_fg))
+                    .on_click(cx.listener(|this, _, window, _| {
+                        this.closing(window);
+                        this.session.close();
+                        window.remove_window();
+                    })),
+            )
+    }
+
+    fn render_quality(&self, top: Pixels) -> Option<impl IntoElement> {
         if !self.session.get_toggle_option("show-quality-monitor".into()) {
             return None;
         }
@@ -1703,7 +1765,7 @@ impl RemoteView {
         Some(
             v_flex()
                 .absolute()
-                .top_2()
+                .top(top)
                 .right_2()
                 .p_2()
                 .rounded(px(6.))
@@ -1807,6 +1869,7 @@ impl Render for RemoteView {
         )
         .size_full();
         let show_toolbar = !fullscreen || self.toolbar_peek;
+        let quality_top = if fullscreen && show_toolbar { px(TOOLBAR_H + 8.) } else { px(8.) };
         v_flex()
             .size_full()
             .relative()
@@ -1819,7 +1882,7 @@ impl Render for RemoteView {
                     .relative()
                     .overflow_hidden()
                     .child(video)
-                    .children(self.render_quality()),
+                    .children(self.render_quality(quality_top)),
             )
             .when(fullscreen && show_toolbar, |this| {
                 this.child(self.render_toolbar(true, cx))

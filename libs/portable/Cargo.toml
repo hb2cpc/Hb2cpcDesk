@@ -10,6 +10,8 @@ build = "build.rs"
 
 [features]
 personal-lite = []
+# Runs the payload's setup window from a temporary folder.
+personal-setup = ["personal-lite"]
 
 [dependencies]
 brotli = "3.4"

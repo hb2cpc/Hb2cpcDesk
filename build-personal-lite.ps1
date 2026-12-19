@@ -1,5 +1,6 @@
 ﻿param(
     [string]$Proxy = 'http://127.0.0.1:7897',
+    [switch]$Portable,
     [switch]$StageOnly
 )
 
@@ -70,6 +71,10 @@ try {
     $bundle = Join-Path $stage 'bundle'
     New-Item -ItemType Directory -Path $bundle | Out-Null
     $entrypoint = 'Hb2cpcDesk.exe'
+    $version = (Get-Content -LiteralPath 'res/personal/version.txt' -Raw).Trim()
+    $kinds = [ordered]@{ setup = 'personal-setup' }
+    if ($Portable) { $kinds['portable'] = 'personal-lite' }
+    $packages = @()
     Copy-Item -LiteralPath 'target/release-lite/rustdesk.exe' -Destination (Join-Path $bundle $entrypoint)
     Copy-Item -LiteralPath 'target/release/dylib_virtual_display.dll', 'LICENCE' -Destination $bundle
     Expand-Archive -LiteralPath $displayDriver -DestinationPath $bundle
@@ -84,7 +89,12 @@ try {
         Invoke-Checked python @('libs/portable/generate.py', '-f', $bundle, '-e', $entrypoint, '--package', $package)
         $timestamp = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
         Set-Content -LiteralPath $metadata -Value "timestamp = $timestamp" -Encoding ASCII
-        Invoke-Checked cargo @('build', '--locked', '--profile', 'release-lite', '-p', 'rustdesk-portable-packer', '--features', 'personal-lite')
+        foreach ($kind in $kinds.Keys) {
+            Invoke-Checked cargo @('build', '--locked', '--profile', 'release-lite', '-p', 'rustdesk-portable-packer', '--features', $kinds[$kind])
+            $staged = Join-Path $stage "Hb2cpcDesk-win-x64-$version-$kind.exe"
+            Copy-Item -LiteralPath 'target/release-lite/rustdesk-portable-packer.exe' -Destination $staged
+            $packages += $staged
+        }
     } finally {
         if ($null -ne $previousMetadata) {
             [IO.File]::WriteAllBytes((Resolve-Path -LiteralPath $metadata), $previousMetadata)
@@ -92,19 +102,25 @@ try {
             Remove-Item -LiteralPath $metadata
         }
     }
-    $portableExe = Join-Path $stage $entrypoint
-    Copy-Item -LiteralPath 'target/release-lite/rustdesk-portable-packer.exe' -Destination $portableExe
-    Invoke-Checked python @('check-personal-package.py', $bundle, $portableExe, $package, '--entrypoint', $entrypoint)
+    foreach ($staged in $packages) {
+        Invoke-Checked python @('check-personal-package.py', $bundle, $staged, $package, '--entrypoint', $entrypoint)
+    }
     if ($StageOnly) {
-        Write-Host "Staged EXE: $portableExe"
+        Write-Host "Staged: $($packages -join ', ')"
         return
     }
-    $currentExe = Join-Path $outputRoot $entrypoint
-    Move-Item -LiteralPath $portableExe -Destination $currentExe -Force
+    $current = $packages | ForEach-Object {
+        Move-Item -LiteralPath $_ -Destination $outputRoot -Force
+        Join-Path $outputRoot (Split-Path $_ -Leaf)
+    }
+    # An older package beside the new one is easily mistaken for it.
+    Get-ChildItem -LiteralPath $outputRoot -File |
+        Where-Object { $_.Name -match '^Hb2cpcDesk(-Setup|-win-x64-[\d.]+-(setup|portable))?\.exe$' -and $_.FullName -notin $current } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Force; Write-Host "Removed old package: $($_.Name)" }
     Get-ChildItem -LiteralPath $outputRoot -Directory |
         Where-Object { $_.Name -match '^\d{8}-\d{6}$' } |
         ForEach-Object { Remove-PersonalVersion $_.FullName }
-    Write-Host "Portable EXE: $currentExe"
+    Write-Host "Windows package: $($current -join ', ')"
 } finally {
     Pop-Location
 }

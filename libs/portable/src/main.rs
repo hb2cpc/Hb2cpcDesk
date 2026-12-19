@@ -201,6 +201,20 @@ fn setup(
     Some(dir.join(&reader.exe))
 }
 
+// The updater replaces this EXE and starts it while the previous copy is still shutting down.
+// Windows does not let a running program be overwritten, so unpacking has to wait for that.
+#[cfg(feature = "personal-lite")]
+fn wait_for_previous_copy(exe: &Path) {
+    for _ in 0..150 {
+        match std::fs::OpenOptions::new().write(true).open(exe) {
+            Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
+                std::thread::sleep(std::time::Duration::from_millis(200))
+            }
+            _ => return,
+        }
+    }
+}
+
 fn use_null_stdio() -> bool {
     #[cfg(windows)]
     {
@@ -280,6 +294,24 @@ fn execute(path: PathBuf, args: Vec<String>, _ui: bool) {
     }
 }
 
+#[cfg(feature = "personal-setup")]
+fn main() -> Result<(), String> {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let dir = std::env::temp_dir().join(format!("{APP_PREFIX}-Setup-{}", std::process::id()));
+    let exe = setup(BinaryReader::new()?, Some(dir.clone()), true, &args, &mut false)
+        .ok_or("cannot unpack the setup program")?;
+    let status = Command::new(exe).arg("--setup").args(args).status();
+    // A virus scanner may still hold the program that has just exited.
+    for _ in 0..40 {
+        if std::fs::remove_dir_all(&dir).is_ok() || !dir.exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    status.map(|_| ()).map_err(|err| err.to_string())
+}
+
+#[cfg(not(feature = "personal-setup"))]
 fn main() -> Result<(), String> {
     let mut args = Vec::new();
     let mut arg_exe = Default::default();
@@ -304,6 +336,13 @@ fn main() -> Result<(), String> {
 
     let mut ui = false;
     let reader = BinaryReader::new()?;
+    #[cfg(feature = "personal-lite")]
+    if args.first().map(String::as_str) == Some("--after-update") {
+        args.remove(0);
+        if let Some(dir) = dirs::data_local_dir() {
+            wait_for_previous_copy(&dir.join(app_dir_name(&reader.exe)).join(&reader.exe));
+        }
+    }
     if let Some(exe) = setup(
         reader,
         None,
@@ -370,6 +409,24 @@ mod meta_tests {
     #[test]
     fn personal_lite_uses_branded_extraction_directory() {
         assert_eq!(app_dir_name("./Hb2cpcDesk.exe"), "Hb2cpcDesk");
+    }
+
+    #[cfg(all(windows, feature = "personal-lite"))]
+    #[test]
+    fn unpacking_after_an_update_waits_for_the_old_program_to_exit() {
+        let exe = std::env::temp_dir().join(format!("hb2cpc-wait-{}.exe", std::process::id()));
+        std::fs::copy(r"C:\Windows\System32\PING.EXE", &exe).unwrap();
+        let mut old = Command::new(&exe)
+            .args(["-n", "3", "127.0.0.1"])
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        wait_for_previous_copy(&exe);
+        let exited = old.try_wait().unwrap().is_some();
+        let replaced = std::fs::write(&exe, b"new");
+        old.wait().unwrap();
+        std::fs::remove_file(&exe).unwrap();
+        assert!(exited && replaced.is_ok());
     }
 
     #[test]

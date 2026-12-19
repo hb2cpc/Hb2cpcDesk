@@ -3,7 +3,6 @@ use hbb_common::{
     anyhow::{anyhow, ensure},
     base64::{engine::general_purpose::STANDARD, Engine as _},
     config::LocalConfig,
-    directories_next::UserDirs,
     log,
     sodiumoxide::crypto::sign,
     ResultType,
@@ -11,15 +10,9 @@ use hbb_common::{
 use reqwest::{blocking::Client, redirect::Policy};
 use serde_derive::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{
-    fs::{self, OpenOptions},
-    io::{Read, Write},
-    path::PathBuf,
-    sync::Mutex,
-    time::Duration,
-};
+use std::{io::Read, sync::Mutex, time::Duration};
 
-const VERSION: &str = include_str!("../../res/personal/version.txt");
+pub(crate) const VERSION: &str = include_str!("../../res/personal/version.txt");
 const PUBLIC_KEY: &str = include_str!("../../res/personal/update.pub");
 const PLATFORM: &str = if cfg!(windows) {
     "windows-x64"
@@ -52,14 +45,29 @@ enum Status {
     Current,
     Available { release: Release },
     Downloading,
-    Saved { path: PathBuf },
+    Installing,
     Error { message: &'static str },
 }
 
 static STATUS: Mutex<Status> = Mutex::new(Status::Idle);
 
+// An installed copy updates with the installer, the single-file EXE with its own kind.
+fn platform() -> &'static str {
+    #[cfg(windows)]
+    if crate::platform::windows::is_personal_installed_copy() {
+        return "windows-x64-setup";
+    }
+    PLATFORM
+}
+
+/// `1.0` is the same version as `1.0.0`.
 fn version(value: &str) -> ResultType<[u32; 3]> {
-    let mut parts = value.split('.');
+    let padded = if value.matches('.').count() == 1 {
+        format!("{value}.0")
+    } else {
+        value.to_owned()
+    };
+    let mut parts = padded.split('.');
     let mut result = [0; 3];
     for number in &mut result {
         let part = parts
@@ -81,7 +89,7 @@ fn verify(data: &[u8], key: &sign::PublicKey) -> ResultType<Status> {
         "untrusted update"
     );
     let release: Release = serde_json::from_str(&envelope.payload)?;
-    ensure!(release.platform == PLATFORM, "wrong platform");
+    ensure!(release.platform == platform(), "wrong platform");
     ensure!(
         (1..=MAX_SIZE).contains(&release.size),
         "invalid package size"
@@ -98,7 +106,7 @@ fn verify(data: &[u8], key: &sign::PublicKey) -> ResultType<Status> {
 }
 
 fn fetch(file: &str, limit: u64, timeout: u64) -> ResultType<Vec<u8>> {
-    let url = format!("https://update.hb2cpc.top/hb2cpcdesk/{PLATFORM}/{file}");
+    let url = format!("https://update.hb2cpc.top/hb2cpcdesk/{}/{file}", platform());
     let response = Client::builder()
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(6))
@@ -120,29 +128,31 @@ fn check() -> ResultType<Status> {
     verify(&data, &key)
 }
 
-fn download(release: Release) -> ResultType<Status> {
-    let name = format!("Hb2cpcDesk-{}-{}.{}", release.version, PLATFORM, EXT);
+fn download(release: &Release) -> ResultType<Vec<u8>> {
+    let name = format!("Hb2cpcDesk-{}-{}.{}", release.version, platform(), EXT);
     let bytes = fetch(&name, release.size, 300)?;
     ensure!(
         bytes.len() as u64 == release.size && hex::encode(Sha256::digest(&bytes)) == release.sha256,
         "package verification failed"
     );
-    let user = UserDirs::new().ok_or_else(|| anyhow!("missing user directory"))?;
-    let dir = user.download_dir().unwrap_or_else(|| user.home_dir());
-    fs::create_dir_all(dir)?;
-    let path = dir.join(name);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)?;
-    if let Err(err) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
-        drop(file);
-        if let Err(e) = fs::remove_file(&path) {
-            log::warn!("Failed to clean incomplete download: {e}");
-        }
-        return Err(err.into());
+    Ok(bytes)
+}
+
+fn install(release: Release) -> ResultType<Status> {
+    let package = download(&release)?;
+    *STATUS.lock().unwrap() = Status::Installing;
+    if let Err(err) = crate::platform::install_personal_update(&package) {
+        log::error!("Personal update: {err}");
+        return Ok(Status::Error {
+            message: if cfg!(windows) {
+                "安装失败，仍在使用当前版本。请确认程序所在的文件夹可以写入，然后重试。"
+            } else {
+                "安装失败或已取消授权，仍在使用当前版本。"
+            },
+        });
     }
-    Ok(Status::Saved { path })
+    crate::input_service::fix_key_down_timeout_at_exit();
+    std::process::exit(0);
 }
 
 fn run(
@@ -153,7 +163,7 @@ fn run(
     let message = if matches!(busy, Status::Checking) {
         "检查失败，请确认网络和更新服务可用，且版本清单签名有效。"
     } else {
-        "下载或校验失败，请检查网络、磁盘空间及下载目录中是否有同名文件。"
+        "下载或校验失败，请检查网络后重试。"
     };
     *status = busy;
     let result = std::thread::Builder::new().spawn(move || {
@@ -172,7 +182,12 @@ fn run(
 pub fn handle(action: &str) -> String {
     let mut status = STATUS.lock().unwrap();
     match action {
-        "startup" | "check" if !matches!(*status, Status::Checking | Status::Downloading) => {
+        "startup" | "check"
+            if !matches!(
+                *status,
+                Status::Checking | Status::Downloading | Status::Installing
+            ) && (action == "check" || !matches!(*status, Status::Available { .. })) =>
+        {
             let now = chrono::Utc::now().timestamp();
             let last = LocalConfig::get_option(keys::OPTION_PERSONAL_LAST_CHECK)
                 .parse::<i64>()
@@ -185,14 +200,25 @@ pub fn handle(action: &str) -> String {
                     keys::OPTION_PERSONAL_LAST_CHECK.to_owned(),
                     now.to_string(),
                 );
-                run(&mut status, Status::Checking, check);
+                let automatic = action == "startup";
+                run(&mut status, Status::Checking, move || {
+                    let result = check();
+                    if automatic && result.is_err() {
+                        // The network may not be up yet at login: try again in an hour.
+                        LocalConfig::set_option(
+                            keys::OPTION_PERSONAL_LAST_CHECK.to_owned(),
+                            (now - 86400 + 3600).to_string(),
+                        );
+                    }
+                    result
+                });
             }
         }
-        "download" if matches!(*status, Status::Available { .. }) => {
+        "install" if matches!(*status, Status::Available { .. }) => {
             if let Status::Available { release } =
                 std::mem::replace(&mut *status, Status::Downloading)
             {
-                run(&mut status, Status::Downloading, move || download(release));
+                run(&mut status, Status::Downloading, move || install(release));
             }
         }
         _ => {}
@@ -226,5 +252,8 @@ mod tests {
             Ok(Status::Current)
         ));
         assert!(version("1.10.0").unwrap() > version("1.9.9").unwrap());
+        assert_eq!(version("1.0").unwrap(), version("1.0.0").unwrap());
+        assert!(version("1.1").unwrap() > version("1.0.9").unwrap());
+        assert!(version("1").is_err() && version("1.").is_err() && version("1.0.0.0").is_err());
     }
 }
