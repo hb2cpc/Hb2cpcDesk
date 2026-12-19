@@ -187,7 +187,7 @@ pub fn init() {
     );
     config::DEFAULT_DISPLAY_SETTINGS.write().unwrap().extend([
         (keys::OPTION_IMAGE_QUALITY.to_owned(), "custom".to_owned()),
-        (keys::OPTION_CUSTOM_IMAGE_QUALITY.to_owned(), "70".to_owned()),
+        (keys::OPTION_CUSTOM_IMAGE_QUALITY.to_owned(), "100".to_owned()),
         (keys::OPTION_CUSTOM_FPS.to_owned(), "60".to_owned()),
     ]);
     #[cfg(not(feature = "personal-lite"))]
@@ -407,11 +407,11 @@ mod tests {
     }
 
     #[test]
-    fn new_peers_default_to_custom_quality_at_70_percent_and_60_fps() {
+    fn new_peers_default_to_custom_quality_at_100_percent_and_60_fps() {
         init();
         let peer = config::PeerConfig::default();
         assert_eq!(peer.image_quality, "custom");
-        assert_eq!(peer.custom_image_quality, vec![70]);
+        assert_eq!(peer.custom_image_quality, vec![100]);
         assert_eq!(
             peer.options.get(keys::OPTION_CUSTOM_FPS).map(String::as_str),
             Some("60")
