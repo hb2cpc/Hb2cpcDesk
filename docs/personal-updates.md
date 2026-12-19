@@ -8,10 +8,10 @@
 | 主机记录 | 类型 | 线路 | 记录值 | TTL |
 | --- | --- | --- | --- | --- |
 | @ | A | 默认 | ID 和中继服务器的公网 IPv4 | 默认 |
-| remote | A | 默认 | HTTPS 更新站点的公网 IPv4 | 默认 |
+| update | A | 默认 | HTTPS 更新站点的公网 IPv4 | 默认 |
 
 使用普通 DNS 解析，关闭该记录的 HTTP 代理或 CDN 加速。仅当 IPv6 也能提供相同服务时才配置 AAAA。
-从外部网络分别运行 `nslookup hb2cpc.top` 和 `nslookup remote.hb2cpc.top`，核对结果。两项服务可以使用同一台腾讯云实例。
+从外部网络分别运行 `nslookup hb2cpc.top` 和 `nslookup update.hb2cpc.top`，核对结果。两项服务可以使用同一台腾讯云实例。
 
 在 CVM 安全组或轻量应用服务器防火墙、操作系统防火墙以及容器端口映射中核对下列入站端口。
 已有按 IP 正常运行的 hbbs、hbbr 可以继续使用，保留现有密钥和数据卷。
@@ -47,7 +47,7 @@ Key 必须与 `hb2cpc.top` 指向的 hbbs 一致（数据目录下 `id_ed25519.p
 
 只更换 ID 和中继服务器地址时，完成第一步即可。检查更新另需 HTTPS。
 若使用中国大陆云服务器提供下载站点，请先按[腾讯云备案指引](https://cloud.tencent.com/document/product/243/39038)核对域名备案和接入状态。
-为 `remote.hb2cpc.top` 配置受信任的有效证书，可参考[腾讯云 Nginx 部署文档](https://cloud.tencent.com/document/product/400/35244)。
+为 `update.hb2cpc.top` 配置受信任的有效证书，可参考[腾讯云 Nginx 部署文档](https://cloud.tencent.com/document/product/400/35244)。
 
 在对应域名的 Nginx HTTPS `server` 块内加入下面的配置。示例以 `/srv/www` 为站点根目录。
 
@@ -91,8 +91,8 @@ python .\publish-personal.py .\build\personal\Hb2cpcDesk-linux-x64.deb --notes "
 ## 4. 验证
 
 ```powershell
-curl.exe --fail https://remote.hb2cpc.top/hb2cpcdesk/windows-x64/latest.json
-curl.exe --fail https://remote.hb2cpc.top/hb2cpcdesk/linux-x64/latest.json
+curl.exe --fail https://update.hb2cpc.top/hb2cpcdesk/windows-x64/latest.json
+curl.exe --fail https://update.hb2cpc.top/hb2cpcdesk/linux-x64/latest.json
 ```
 
 在「设置 → 关于」点击「检查更新」。相同或更旧版本显示已是最新，较新版本显示说明、大小和下载按钮。

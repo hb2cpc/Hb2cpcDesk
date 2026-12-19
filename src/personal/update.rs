@@ -98,7 +98,7 @@ fn verify(data: &[u8], key: &sign::PublicKey) -> ResultType<Status> {
 }
 
 fn fetch(file: &str, limit: u64, timeout: u64) -> ResultType<Vec<u8>> {
-    let url = format!("https://remote.hb2cpc.top/hb2cpcdesk/{PLATFORM}/{file}");
+    let url = format!("https://update.hb2cpc.top/hb2cpcdesk/{PLATFORM}/{file}");
     let response = Client::builder()
         .redirect(Policy::none())
         .connect_timeout(Duration::from_secs(6))
